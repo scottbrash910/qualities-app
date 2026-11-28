@@ -249,3 +249,40 @@ a{color:inherit;text-decoration:none}.tab,.langbtn{text-decoration:none}
 @media(min-width:1400px){body{font-size:18px}.app.stu>.top,.app.stu>main{max-width:1240px}}
 .tabs button{flex:none}
 @media(max-width:600px){.strow{flex-wrap:wrap}.strow .grow{flex:1 1 calc(100% - 60px)}.strow .acts{margin-inline-start:auto}}
+/* ---- v3: OMAR FLOW always left→right, challenges, mirrors, tour, drag ---- */
+.flips{direction:ltr}[dir=rtl] .flip{direction:rtl}
+.ltr-row{direction:ltr;display:flex;flex-wrap:wrap;gap:8px}.ltr-row .pill{margin:0}[dir=rtl] .ltr-row>*{direction:rtl}
+.wc .bar{height:6px;margin-top:6px}.wc .bar i{transition:width .2s}
+.banner{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,var(--g),var(--g2));color:#fff;padding:16px}.banner .small{opacity:.9}
+.daypick{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.daypick button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 2px;border-radius:14px;border:1.5px solid var(--line);background:#fff;font-size:12px}
+.daypick button b{font-size:16px}.daypick button i{font-style:normal;font-size:11px;color:var(--g);font-weight:700}
+.daypick button.on{border-color:var(--o);background:var(--o3)}.daypick button:disabled{opacity:.35}
+.habits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media(min-width:700px){.habits{grid-template-columns:repeat(5,minmax(0,1fr))}}
+.habit{display:flex;align-items:center;gap:10px;padding:12px;border-radius:16px;border:1.5px solid var(--line);background:#fff;font-weight:600;font-size:14px;text-align:start;min-height:56px}
+.dotc{width:30px;height:30px;flex:none;border-radius:50%;border:2.5px solid #D6CCB7;display:grid;place-items:center;color:#fff;background:#fff;transition:.15s}
+.habit.on{border-color:var(--hc,var(--g));background:color-mix(in srgb,var(--hc,var(--g)) 10%,#fff)}.habit.on .dotc,.dotc.on{background:var(--hc,var(--g));border-color:var(--hc,var(--g))}
+.g-prayer{--hc:#18873B}.g-adhkar{--hc:#2B7BB9}.g-quran{--hc:#7a5cc4}.g-sadaqa{--hc:#F39523}.g-sidq{--hc:#D2453B}.g-birr{--hc:#c2489b}
+.stars.sm button{width:30px;height:30px;font-size:14px}.stars.ro button{opacity:1;cursor:default}
+.mitem{gap:8px}.mscale{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.mscale button{padding:10px 4px;border-radius:12px;border:1.5px solid var(--line);background:#fff;font-size:13px;font-weight:600}
+.mscale button.on.v3{background:var(--g);border-color:var(--g);color:#fff}.mscale button.on.v2{background:#7DBE8E;border-color:#7DBE8E;color:#fff}
+.mscale button.on.v1{background:var(--o);border-color:var(--o);color:#fff}.mscale button.on.v0{background:#c9b99a;border-color:#c9b99a;color:#fff}
+.opt.sm{padding:10px 12px;font-size:14px;margin-bottom:6px}
+.trk{border-collapse:collapse;width:100%}.trk th,.trk td{padding:6px;text-align:center}.trk tbody th{text-align:start;min-width:120px}
+.stop.milestone .card{border:1.5px dashed var(--g);background:#F3FAF5}
+.cert{text-align:center;border:3px double var(--o);border-radius:20px;padding:22px;background:#FFFBF2}.cert h1{color:var(--g)}
+.grip{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:10px;color:var(--muted);touch-action:none;cursor:grab;background:transparent;border:0}
+.grip:active{cursor:grabbing}.grip svg{width:20px;height:20px;stroke-width:3.2}
+.dragging{opacity:.85;box-shadow:0 12px 30px #0002;background:#fff;position:relative;z-index:3}
+.tour{text-align:center}.tourart{width:110px;height:110px;margin:6px auto 4px;border-radius:34px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,var(--o),var(--g))}
+.dots{display:flex;justify-content:center;gap:6px;margin:4px 0}.dots i{width:8px;height:8px;border-radius:9px;background:#E4DACA;transition:.2s}.dots i.on{width:22px;background:var(--o)}
+.list>button{display:flex;align-items:center;gap:12px;width:100%;text-align:start;background:none;border:0;padding:10px 0;border-bottom:1px solid var(--line)}
+.grid.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media(max-width:560px){.grid.g3.m1{grid-template-columns:1fr}}
+.tabbar .in{grid-template-columns:repeat(6,minmax(0,1fr))}.tab{font-size:11px;min-width:0;white-space:nowrap}.tab svg{width:23px;height:23px}
+.hero .chip{white-space:normal;max-width:100%}
+.daypick{display:flex;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.daypick::-webkit-scrollbar{display:none}.daypick button{flex:1 0 44px}
+main{overflow-wrap:anywhere}
+.mushaf .ayah{text-align:start}.trk .dotc{width:26px;height:26px}.trk tbody th{min-width:96px}
