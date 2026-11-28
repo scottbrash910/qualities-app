@@ -1,20 +1,32 @@
-/* Recitation studio engine: text (alquran.cloud), audio (EveryAyah, Al-Husary), memorize, recite & check. */
+/* Recitation engine.
+   Text  : Quran.com API v4 (Quran Foundation) — Uthmani script, word by word. Never typed by hand.
+   Audio : Sheikh Mahmoud Khalil Al-Husary — Quran.com recitation 6 (murattal) and 12 (al-muallim, teaching),
+           files served from QuranicAudio.com, with Quran.com's word-level timings used for live highlighting. */
 window.Q = window.Q || {};
 Q.Quran = (() => {
-  const API = 'https://api.alquran.cloud/v1/ayah/';
-  const AUDIO = { normal: 'https://everyayah.com/data/Husary_128kbps/', teacher: 'https://everyayah.com/data/Husary_Muallim_128kbps/' };
-  const cache = (() => { try { return JSON.parse(localStorage.getItem('q_ayat') || '{}'); } catch { return {}; } })();
-  const pad = (n, l) => String(n).padStart(l, '0');
-  const fileOf = (key) => { const [s, a] = key.split(':'); return pad(s, 3) + pad(a, 3) + '.mp3'; };
+  const API = 'https://api.quran.com/api/v4/';
+  const RECIT = { normal: 6, teacher: 12 };
+  const load = (k) => { try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch { return {}; } };
+  const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  const tCache = load('q_qtext_v2'), aCache = load('q_qaudio_v2');
 
   async function text(key) {
-    if (cache[key]) return cache[key];
-    const [u, c] = await Promise.all(['quran-uthmani', 'quran-simple-clean'].map(ed => fetch(API + key + '/' + ed).then(r => r.json())));
-    const v = { key, uthmani: u.data.text, clean: c.data.text, surah: u.data.surah.name, surahEn: u.data.surah.englishName, n: u.data.numberInSurah };
-    // strip the Basmala the API prepends to the first verse of a surah
-    if (v.n === 1 && u.data.surah.number !== 1) { v.uthmani = v.uthmani.replace(/^بِسْمِ\S*\s+\S+\s+\S+\s+\S+\s*/, ''); v.clean = v.clean.replace(/^بسم الله الرحمن الرحيم\s*/, ''); }
-    cache[key] = v; try { localStorage.setItem('q_ayat', JSON.stringify(cache)); } catch {}
-    return v;
+    if (tCache[key]) return tCache[key];
+    const [s] = key.split(':');
+    const [v, ch] = await Promise.all([
+      fetch(`${API}verses/by_key/${key}?words=true&word_fields=text_uthmani&fields=text_uthmani,text_imlaei_simple`).then(r => r.json()),
+      fetch(`${API}chapters/${s}?language=ar`).then(r => r.json())]);
+    const words = v.verse.words.filter(w => w.char_type_name === 'word').map(w => w.text_uthmani);
+    const out = { key, n: v.verse.verse_number, uthmani: v.verse.text_uthmani, words, clean: v.verse.text_imlaei_simple, surah: ch.chapter.name_arabic, surahEn: ch.chapter.name_simple };
+    tCache[key] = out; store('q_qtext_v2', tCache); return out;
+  }
+  async function audio(key, teacher) {
+    const id = teacher ? RECIT.teacher : RECIT.normal, ck = id + '|' + key;
+    if (aCache[ck]) return aCache[ck];
+    const j = await fetch(`${API}recitations/${id}/by_ayah/${key}?fields=segments`).then(r => r.json());
+    const f = j.audio_files[0]; let url = f.url; if (url.startsWith('//')) url = 'https:' + url; else if (!/^https?:/.test(url)) url = 'https://verses.quran.com/' + url;
+    const out = { url, seg: (f.segments || []).map(s => [s[1], s[2], s[3]]) }; // [wordPosition(1-based), startMs, endMs]
+    aCache[ck] = out; store('q_qaudio_v2', aCache); return out;
   }
 
   /* Normalise Arabic so speech-to-text and the verse can be compared fairly */
@@ -27,38 +39,38 @@ Q.Quran = (() => {
     for (let i = 1; i <= m; i++) { const c = [i]; for (let j = 1; j <= n; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; }
     return p[n]; };
   const similar = (a, b) => 1 - lev(a, b) / Math.max(a.length, b.length) >= 0.7 || (a.startsWith('ال') && similar(a.slice(2), b)) || (b.startsWith('ال') && a === b.slice(2));
-
-  /* Greedy in-order alignment: each verse word is matched to the next heard word within a small window */
   function check(verseClean, heard) {
     const v = words(verseClean), h = words(heard); let j = 0;
     return v.map(w => { for (let k = j; k < Math.min(h.length, j + 4); k++) if (similar(w, h[k])) { j = k + 1; return true; } return false; });
   }
 
-  /* Player: verse list, speed, repeat, gap */
-  function player(onState, onDone) {
+  /* Player: list of verse keys; speed, repeat, pause-to-repeat, teaching mode; reports the word being recited */
+  function player(onState, onDone, onWord) {
     const a = new Audio(); a.preload = 'auto';
-    let list = [], i = 0, rep = 0, opts = { speed: 1, repeat: 1, gap: false, teacher: false }, playing = false, gapT = null;
-    const src = () => (opts.teacher ? AUDIO.teacher : AUDIO.normal) + fileOf(list[i]);
+    let list = [], i = 0, rep = 0, opts = { speed: 1, repeat: 1, gap: false, teacher: false }, playing = false, gapT = null, cur = null, raf = 0, lastW = -1;
     const emit = () => onState && onState({ i, rep, playing });
-    function load() { a.src = src(); a.playbackRate = opts.speed; a.preservesPitch = true; }
+    async function load() { cur = await audio(list[i], opts.teacher); a.src = cur.url; a.playbackRate = opts.speed; a.preservesPitch = true; lastW = -1; }
+    const tick = () => { if (!playing || !cur) return; const ms = a.currentTime * 1000; let w = -1;
+      for (const [pos, s, e] of cur.seg) if (ms >= s - 40 && ms < e + 40) { w = pos - 1; break; }
+      if (w !== lastW) { lastW = w; onWord && onWord(i, w); } raf = requestAnimationFrame(tick); };
+    a.addEventListener('play', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); });
     a.addEventListener('ended', () => {
+      onDone && onDone(list[i]); onWord && onWord(i, -1);
       const wait = opts.gap ? Math.max(1500, a.duration * 1000 / opts.speed) : 250;
-      onDone && onDone(list[i]);
-      gapT = setTimeout(() => {
+      gapT = setTimeout(async () => {
         rep++;
         if (rep < opts.repeat) { a.currentTime = 0; a.play(); }
-        else if (i < list.length - 1) { i++; rep = 0; load(); a.play(); }
-        else { playing = false; i = 0; rep = 0; load(); }
+        else if (i < list.length - 1) { i++; rep = 0; await load(); a.play(); }
+        else { playing = false; i = 0; rep = 0; await load(); }
         emit();
       }, wait);
     });
-    a.addEventListener('error', () => { if (opts.teacher) { opts.teacher = false; load(); if (playing) a.play(); } });
     return {
-      set(l) { list = l; i = 0; rep = 0; if (l.length) load(); emit(); },
-      opt(o) { Object.assign(opts, o); a.playbackRate = opts.speed; if ('teacher' in o && list.length) { const t = a.currentTime; load(); a.currentTime = 0; if (playing) a.play(); } },
-      play(at) { if (at != null && at !== i) { i = at; rep = 0; load(); } playing = true; a.play().catch(() => { playing = false; emit(); }); emit(); },
-      pause() { playing = false; clearTimeout(gapT); a.pause(); emit(); },
-      get playing() { return playing; }, get index() { return i; }
+      async set(l) { list = l; i = 0; rep = 0; if (l.length) await load().catch(() => {}); emit(); },
+      async opt(o) { const t = 'teacher' in o && o.teacher !== opts.teacher; Object.assign(opts, o); a.playbackRate = opts.speed; if (t && list.length) { await load(); if (playing) a.play(); } },
+      async play(at) { clearTimeout(gapT); if (at != null && at !== i) { i = at; rep = 0; await load(); } playing = true; a.play().catch(() => { playing = false; emit(); }); emit(); },
+      pause() { playing = false; clearTimeout(gapT); cancelAnimationFrame(raf); a.pause(); onWord && onWord(i, -1); emit(); },
+      get playing() { return playing; }
     };
   }
 
@@ -83,6 +95,9 @@ Q.Quran = (() => {
     mr.ondataavailable = e => chunks.push(e.data); mr.start();
     return { stop: () => new Promise(res => { mr.onstop = () => { stream.getTracks().forEach(t => t.stop()); res(new Blob(chunks, { type: mr.mimeType || 'audio/webm' })); }; mr.stop(); }) };
   }
-  const firstLetters = (uthmaniWord) => { const m = uthmaniWord.match(/^[^ء-يٱ]*[ء-يٱ][ؐ-ًؚ-ٰٟۖ-ۭ]*/); return (m ? m[0] : uthmaniWord.slice(0, 1)) + '…'; };
-  return { text, player, check, listen, recorder, hasSR: !!SR, words, firstLetters, norm };
+  const firstLetters = (w) => { const m = w.match(/^[^ء-يٱ]*[ء-يٱ][ؐ-ًؚ-ٰٟۖ-ۭ]*/); return (m ? m[0] : w.slice(0, 1)) + '…'; };
+  /* Renders any verse from its reference: the real text is always loaded from Quran.com */
+  const fill = (el, key, withRef = true) => { el.textContent = '…'; text(key).then(v => { el.innerHTML = ''; const s = document.createElement('span'); s.className = 'qtext'; s.textContent = '﴿' + v.uthmani + '﴾';
+    el.append(s); if (withRef) { const r = document.createElement('span'); r.className = 'qref'; r.textContent = ` [${v.surah}: ${Q.num(v.n)}]`; el.append(r); } }).catch(() => { el.textContent = key; }); };
+  return { text, audio, player, check, listen, recorder, hasSR: !!SR, words, firstLetters, norm, fill };
 })();

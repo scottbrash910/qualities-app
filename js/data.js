@@ -2,7 +2,7 @@
    Everything here is SAMPLE data for the pitch demo. Replace via the admin panel / Supabase. */
 window.Q = window.Q || {};
 
-Q.TODAY = new Date('2026-11-25T10:00:00+02:00'); // demo "today" so the journey looks alive
+Q.TODAY = new Date(); // real date — stations, challenges and mirrors open by the calendar
 
 Q.OMAR = [
   { k: 'O', ar: 'التفاؤل', en: 'Optimism', c: '#F39A1E',
@@ -84,11 +84,11 @@ Q.STATIONS = [
       { t: 'upload', ar: 'صوّر «جدار الامتنان» الذي صنعته (٣ أشياء تشكر الله عليها)', en: 'Photograph your gratitude wall (3 things you thank Allah for)' }
     ] }),
   S({ id: 's3', track: 'shared', n: 3, ar: 'صفات من يحبهم الله + مقدمة المشروع', en: 'Those Allah loves + project introduction', due: '2026-12-13', opens: '2026-12-06', icon: 'heart',
-    steps: [{ t: 'cards-virtues', ar: 'تعرّف على صفات من يحبهم الله', en: 'Meet the qualities of those Allah loves' }, { t: 'recite', ar: 'استمع وردّد: ﴿إِنَّ اللَّهَ يُحِبُّ الْمُحْسِنِينَ﴾', en: 'Listen & repeat the verse', ayah: '2:195' }, { t: 'text', ar: 'اكتب مقدمة مشروعك (٥–٨ أسطر)', en: 'Write your project introduction (5–8 lines)' }] }),
+    steps: [{ t: 'cards-virtues', ar: 'تعرّف على صفات من يحبهم الله', en: 'Meet the qualities of those Allah loves' }, { t: 'recite', ar: 'استمع وردّد آية الإحسان (البقرة ١٩٥)', en: 'Listen & repeat the verse', ayah: '2:195' }, { t: 'text', ar: 'اكتب مقدمة مشروعك (٥–٨ أسطر)', en: 'Write your project introduction (5–8 lines)' }] }),
   S({ id: 's4', track: 'shared', n: 4, ar: 'اختيار فريق العمل', en: 'Choose your team', due: '2026-12-20', opens: '2026-12-13', icon: 'users',
     steps: [{ t: 'choose-team', ar: 'أيّ فريق يناسبك؟', en: 'Which team fits you?' }, { t: 'text', ar: 'لماذا اخترت هذا الفريق؟', en: 'Why did you choose this team?' }, { t: 'upload', ar: 'ارفع ورقة العمل الخاصة بفريقك', en: 'Upload your team worksheet' }] }),
   S({ id: 's5', track: 'shared', n: 5, ar: 'محطة التقوى', en: 'The Taqwa Station', due: '2027-01-10', opens: '2026-12-20', icon: 'shield',
-    steps: [{ t: 'recite', ar: 'استمع وتدبّر: ﴿فَإِنَّ اللَّهَ يُحِبُّ الْمُتَّقِينَ﴾', en: 'Listen and reflect', ayah: '3:76' }, { t: 'text', ar: 'التقوى تجمع كل الصفات. اذكر ٣ أعمال للمتقين وجدتها في الآيات', en: 'Taqwa gathers all virtues. List 3 deeds of the God-conscious from the verses' }] }),
+    steps: [{ t: 'recite', ar: 'استمع وتدبّر آية التقوى (آل عمران ٧٦)', en: 'Listen and reflect', ayah: '3:76' }, { t: 'text', ar: 'التقوى تجمع كل الصفات. اذكر ٣ أعمال للمتقين وجدتها في الآيات', en: 'Taqwa gathers all virtues. List 3 deeds of the God-conscious from the verses' }] }),
   S({ id: 's6', track: 'shared', n: 6, ar: 'محطة الإحسان: معاني الإحسان الخمس', en: 'Ihsan: its five meanings', due: '2027-01-17', opens: '2027-01-10', icon: 'star',
     steps: [{ t: 'text', ar: 'اكتب معاني الإحسان الخمس بأسلوبك', en: 'Write the five meanings of Ihsan in your own words' }, { t: 'text', ar: 'كيف «تُحسن» صفتك؟ مثال من يومك', en: 'How do you do your virtue with excellence? An example from your day' }] }),
   S({ id: 's7', track: 'shared', n: 7, ar: 'اختيار الصفة + التقييم الذاتي', en: 'Choose your virtue + self-assessment', due: '2027-01-24', opens: '2027-01-17', icon: 'target',
@@ -153,6 +153,5 @@ Q.STUDENTS = names.map((name, i) => ({
   done: [1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1][i] ? ['s1'] : [],
   reciteMin: [42, 18, 5, 60, 22, 9, 31, 55, 0, 27, 36, 48, 12, 20, 3, 40, 26, 8, 33, 29][i]
 }));
-Q.PRINCIPAL = { name: 'السيدة مديرة المدرسة', user: 'principal', pass: 'Principal#2026' };
-Q.LEAD = { name: 'أ/ رانيا حسين (مشرفة المشرفين)', user: 'lead', pass: 'Lead#2026' };
+Q.PRINCIPAL = { name: 'إدارة المشروع', user: 'principal', pass: 'Principal#2026' };
 Q.OWNER = { name: 'مسؤول المشروع', user: 'admin', pass: 'Owner#2026' };
