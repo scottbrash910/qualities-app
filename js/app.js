@@ -31,6 +31,7 @@ function seed() {
     if (s.done.includes('s1')) db.subs.push({ id: 'sub' + i, sid: s.id, st: 's1', status: 'ok', at: '2026-11-2' + (i % 4 + 1), answers: { mission: missions[i % 4], scale: s.happyBefore },
       quiz: { ok: 2 + (i % 2), total: 3 }, grade: 7 + (i % 4), rubric: { c0: 3 + (i % 2), c1: 3, c2: 3 + (i % 2), c3: 3 }, comment: 'ما شاء الله، رسالتك صادقة وواضحة. حاول أن تربطها بعمل يومي صغير.' });
     db.listens[s.id] = { '2:195': (i * 7) % 23 + 2 }; db.recites[s.id] = { '2:195': i % 6 };
+    if (i) { const days = {}; for (let k = 1; k <= 7; k++) if ((i + k) % 3) { const x = new Date(Q.TODAY); x.setDate(x.getDate() - k); days[iso(x)] = 1; } (db.review ||= {})[s.id] = { time: '19:00', box: {}, next: {}, days }; }
     if (i) { // sample challenge progress for the first week of the current challenge
       const d = {}; for (let k = 16; k <= 27; k++) { const day = `2026-11-${k}`; if (day > today) break; d[day] = Q.HABITS.filter((h, j) => (i + j + k) % 4).map(h => h.id); }
       db.ch[s.id] = { nov2: { d, wk: { 0: i % 3 ? 'yes' : 'retry' }, ps: { 0: 3 + (i % 3) }, ts: { 0: 3 + ((i + 1) % 3) }, refl: {}, goal: '' } };
@@ -104,7 +105,7 @@ function setLang(l) { Q.lang = l; document.documentElement.lang = l; document.do
 const chev = (w = 16) => I('chev', `width=${w} style="transform:scaleX(var(--flip,1))"`);
 const backI = (w = 16) => I('back', `width=${w} style="transform:scaleX(var(--flip,1))"`);
 const topbar = (extra = '') => `<header class="top"><img class="seal" src="icons/gpis-logo.png" alt="GPIS"><div class="grow"><div class="t1">${t('appName')}</div><div class="t2">${t('appSub')}</div></div>
-  ${extra}${session && ['student', 'sup'].includes(session.role) ? `<button class="iconbtn" data-account aria-label="${t('account')}">${I('lock')}</button>` : ''}<button class="langbtn" data-lang>${t('lang')}</button><button class="iconbtn" data-logout aria-label="${t('logout')}">${I('logout')}</button></header>`;
+  ${extra}${session?.role === 'student' ? `<button class="iconbtn" data-howto aria-label="${t('howTo')}">${I('help')}</button>` : ''}${session && ['student', 'sup'].includes(session.role) ? `<button class="iconbtn" data-account aria-label="${t('account')}">${I('lock')}</button>` : ''}<button class="langbtn" data-lang>${t('lang')}</button><button class="iconbtn" data-logout aria-label="${t('logout')}">${I('logout')}</button></header>`;
 const tabsBar = (list, on, attr) => `<div class="tabs">${list.map(([k, label, ic]) => `<button data-${attr}="${k}" class="${k === on ? 'on' : ''}">${ic ? I(ic) + ' ' : ''}${label}</button>`).join('')}</div>`;
 /* tiny IndexedDB store for videos uploaded in demo mode */
 Q.idb = { db: null, open() { return this.db ||= new Promise((res, rej) => { const r = indexedDB.open('qualities', 1); r.onupgradeneeded = () => r.result.createObjectStore('blobs'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
@@ -183,10 +184,11 @@ function viewHome() {
       <span class="badge" style="background:var(--o3);color:var(--o2)">${I(cur.icon)}</span><span class="grow"><span class="tiny muted">${t('next')}</span><b style="display:block">${esc(L(cur))}</b>
       ${cur.due ? `<span class="tiny" style="color:var(--o2);font-weight:700">${t('daysLeft', { n: N(Math.max(0, daysTo(cur.due))) })}</span>` : ''}</span><span class="btn o sm">${t(db.drafts[stu.id]?.[cur.id] ? 'continue' : 'start')}</span></a>` : ''}
   </section>
-  ${Q.V.mirrorBanner(stu)}${deadlineCard(stu)}${Q.V.challengeToday(stu)}
+  ${Q.V.mirrorBanner(stu)}${deadlineCard(stu)}${reviewCard(stu)}${Q.V.challengeToday(stu)}
   <section class="card stack"><h3>${t('mood')}</h3><div class="moods">${['😔', '😐', '🙂', '😊', '🤩'].map((e, i) => `<button class="${todayMood?.v === i + 1 ? 'on' : ''}" data-mood="${i + 1}" aria-label="${i + 1}">${e}</button>`).join('')}</div></section>
   <section class="card stack"><div class="row between"><div><h3>${t('daily3')}</h3><p class="small muted">${t('daily3Sub')}</p></div><span class="badge">${I('sparkle')}</span></div><button class="btn ghost block" data-recall>${t('start')}</button></section>
   <section class="stack span2"><div class="row between"><h2>${t('pillars')}</h2><span class="tiny muted">${t('tapFlip')}</span></div>${omarCards()}</section>
+  <a class="card libcard span2" href="#library"><span class="badge" style="background:#E1ECF7;color:#2B7BB9">${I('search')}</span><span class="grow"><b style="display:block">${tx('مكتبة المصادر', 'Resource library')}</b><span class="small muted">${tx('كتيّبات المشروع، مهارات البحث، ومواقع موثوقة', 'Booklets, research skills and trusted websites')}</span></span>${chev(18)}</a>
   <section class="card stack span2"><div class="row between"><h3>${esc(L(tm))}</h3><a class="small link" href="#team">${t('team')} ${chev(14)}</a></div><p class="small muted">${esc(L(tm, 'mission'))}</p></section>
   <div class="span2"><div class="gpis"><img src="icons/gpis-logo.png" alt=""> Green Land – Pré Vert International Schools</div>
   <p class="tiny muted" style="text-align:center">${tx('رسالة المدرسة: أن نساهم في جعل العالم مكانًا أسعد من خلال إحسان الأقوال والأفعال.', 'Our mission: to make the world a happier place through excellence in words and deeds.')}</p></div>
@@ -195,7 +197,7 @@ function viewHome() {
   $$('[data-mood]').forEach(b => b.onclick = () => { db.moods = db.moods.filter(m => !(m.sid === stu.id && m.d === 0)); db.moods.push({ sid: stu.id, d: 0, v: +b.dataset.mood, mine: true }); save(); toast(t('moodSaved')); viewHome(); });
   $('[data-recall]').onclick = recall;
   Q.V.bindHome?.(stu);
-  if (!db.toured?.[stu.id]) tour(stu); else remind(stu);
+  if (!db.toured?.[stu.id]) setTimeout(() => location.hash.slice(1) === 'home' || !location.hash ? tour(stu) : 0, 400); else remind(stu);
 }
 /* ---------- deadlines, reminders and the welcome tour ---------- */
 function deadlines(stu) {
@@ -212,36 +214,89 @@ async function notify(title, body, url) {
   try { if (!('Notification' in window) || Notification.permission !== 'granted') return false;
     const reg = await navigator.serviceWorker?.getRegistration(); const o = { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: { url }, lang: 'ar', dir: 'rtl', tag: url };
     if (reg) await reg.showNotification(title, o); else new Notification(title, o); return true; } catch { return false; } }
+/* ---------- daily Quran review: spaced repetition + a daily reminder ---------- */
+const myVerses = (stu) => [...new Set([virtue(stu.virtue).ayah, ...Q.expandAyat(db.ayat[stu.team] || []), ...Q.expandAyat(db.ayat.shared)])];
+const revOf = (sid) => (db.review ||= {})[sid] ||= { time: '19:00', box: {}, next: {}, days: {} };
+const addDays = (d, n) => { const x = new Date(d + 'T12:00'); x.setDate(x.getDate() + n); return iso(x); };
+function dueVerses(stu) { const r = revOf(stu.id), d = iso(Q.TODAY); return myVerses(stu).filter(k => (r.next[k] || d) <= d); }
+function markReviewed(stu, key) { const r = revOf(stu.id), d = iso(Q.TODAY), b = Math.min((r.box[key] || 0) + 1, Q.REVIEW_GAPS.length - 1);
+  r.box[key] = b; r.next[key] = addDays(d, Q.REVIEW_GAPS[b]); r.days[d] = (r.days[d] || 0) + 1; save(); }
+const revStreak = (sid) => { const r = revOf(sid); let n = 0, d = iso(Q.TODAY); if (!r.days[d]) d = addDays(d, -1); while (r.days[d]) { n++; d = addDays(d, -1); } return n; };
+const revWeek = (sid) => { const r = revOf(sid); let n = 0; for (let i = 0; i < 7; i++) if (r.days[addDays(iso(Q.TODAY), -i)]) n++; return n; };
+function reviewCard(stu) {
+  const due = dueVerses(stu), r = revOf(stu.id), doneToday = !!r.days[iso(Q.TODAY)], st = revStreak(stu.id);
+  return `<section class="card stack revcard"><div class="row between"><div><h3>${I('book', 'width=18 style="vertical-align:-3px;color:var(--g)"')} ${tx('مراجعة القرآن اليومية', 'Daily Quran review')}</h3>
+    <p class="small muted">${due.length ? tx(`${N(due.length)} آية تحتاج مراجعة اليوم — المراجعة المتكررة تثبّت الحفظ`, `${due.length} verse(s) to review today — spaced review makes it stick`) : tx('أحسنت! لا مراجعة متبقية اليوم ✓', 'Well done! Nothing left to review today ✓')}</p></div>
+    <span class="chip ${st ? 'o' : 'gray'}">${I('flame')} ${N(st)}</span></div>
+    ${due.length ? `<div class="row wrap">${due.slice(0, 6).map(k => `<a class="chip" href="#quran-${k.replace(':', '-')}">${esc(Q.rangeLabel(k))}</a>`).join('')}</div><a class="btn block" href="#quran-${due[0].replace(':', '-')}">${tx('ابدأ المراجعة', 'Start reviewing')}</a>` : doneToday ? '' : ''}
+    <p class="tiny muted">${I('sparkle', 'width=12')} ${tx('تذكير يومي الساعة', 'Daily reminder at')} ${esc(r.time)} — ${tx('غيّره من صفحة القرآن', 'change it on the Quran page')}</p></section>`;
+}
 let reminded = false;
+function remindReview(stu) { const r = revOf(stu.id), d = iso(Q.TODAY), sent = (db.notified ||= {})[stu.id] ||= {}, now = new Date(), [hh, mm] = r.time.split(':').map(Number);
+  if (r.days[d] || sent['rev|' + d] || now.getHours() * 60 + now.getMinutes() < hh * 60 + mm || !dueVerses(stu).length) return;
+  notify(t('appName'), tx('حان وقت مراجعة القرآن 📖 — دقائق قليلة تثبّت حفظك.', 'Time for your Quran review 📖 — a few minutes make it stick.'), location.pathname + '#quran').then(ok => { if (ok) { sent['rev|' + d] = 1; save(); } }); }
+setInterval(() => { if (session?.role === 'student' && me()) remindReview(me()); }, 60000);
 function remind(stu) { // runs when a student opens the app; server push will reuse the same rules once the database is live
-  if (reminded) return; reminded = true; const sent = (db.notified ||= {})[stu.id] ||= {};
+  remindReview(stu); if (reminded) return; reminded = true; const sent = (db.notified ||= {})[stu.id] ||= {};
   deadlines(stu).forEach(d => { const lvl = d.left < 0 ? 'late' : d.left === 0 ? 'd0' : d.left <= 2 ? 'd2' : null; if (!lvl || sent[d.key + '|' + lvl]) return;
     const body = lvl === 'late' ? tx(`فات موعد «${d.title}» — سلّمه الآن وسيعرف مشرفك أنه متأخر.`, `“${d.title}” is overdue — submit now; your supervisor will see it is late.`)
       : lvl === 'd0' ? tx(`اليوم آخر موعد لـ«${d.title}» 🌟`, `Today is the deadline for “${d.title}” 🌟`) : tx(`باقي ${N(d.left)} يوم على تسليم «${d.title}»`, `${d.left} day(s) left for “${d.title}”`);
     notify(t('appName'), body, location.pathname + '#station-' + d.s.id).then(ok => { if (ok) { sent[d.key + '|' + lvl] = 1; save(); } }); });
 }
-const TOUR = [['home', 'أهلًا بك في رحلتك!', 'Welcome to your journey!', 'هنا صفحتك الرئيسية: محطتك القادمة، شعلة أيامك المتتالية، وكيف قلبك اليوم.', 'Your home: the next station, your streak and how your heart is today.'],
-  ['map', 'رحلتي', 'My journey', 'كل محطة فيها عدة مهام، تُفتح واحدة بعد الأخرى. لكل محطة موعد تسليم — سلّم في الموعد!', 'Each station has several tasks and opens one after another. Every station has a deadline — submit on time!'],
-  ['flame', 'التحديات الشهرية', 'Monthly challenges', 'لوّن كل يوم دائرة كل عبادة أديتها، ولكل أسبوع تحدٍّ جديد، وفي آخر الشهر شهادة البطل.', 'Colour a circle for each worship daily; a new challenge every week; a certificate at month end.'],
-  ['book', 'القرآن', 'Quran', 'استمع للشيخ الحصري والكلمة تُلوَّن أثناء التلاوة، ثم احفظ وسمّع بصوتك.', 'Listen to Sheikh Al-Husary as each word lights up, then memorize and recite aloud.'],
-  ['folder', 'أعمالي', 'My work', 'ارفع صورك وفيديوهاتك وملفاتك — تُحفظ تلقائيًا في مجلدك على درايف المدرسة.', 'Upload photos, videos and files — saved automatically to your folder in the school Drive.'],
-  ['users', 'فريقي', 'My team', 'تقدّم فريقك، لوحة الشرف، وأوسمتك.', 'Your team’s progress, the leaderboard and your badges.'],
-  ['sparkle', 'لا تفوّتك المواعيد', 'Never miss a deadline', 'اسمح بالإشعارات لنذكّرك قبل موعد التسليم بيومين ويوم الموعد.', 'Allow notifications so we remind you 2 days before and on the deadline day.']];
+/* Welcome tour: a spotlight walks over the real screen, like a coach. Step 1 shows the intro video. */
+const TOUR = [
+  ['main .hero', 'لوحتك', 'Your dashboard', 'هنا تقدّمك في الرحلة، شعلة أيامك المتتالية، ودرجاتك.', 'Your journey progress, your streak flame and your grades.'],
+  ['.nextcard', 'محطتك القادمة', 'Your next station', 'اضغط هنا لتكمل من حيث توقفت. تحتها موعد التسليم — لا تتأخر!', 'Tap to continue where you stopped. The deadline is right under it — don’t be late!'],
+  ['@deadlines', 'مواعيد التسليم', 'Deadlines', 'كل مهمة لها موعد. سنذكّرك قبلها بيومين وفي يومها.', 'Every task has a deadline. We remind you 2 days before and on the day.'],
+  ['.revcard', 'مراجعة القرآن اليومية', 'Daily Quran review', 'كل يوم نذكّرك بالآيات التي حان وقت مراجعتها، حتى يثبت الحفظ.', 'Every day we remind you of the verses due for review, so they stick.'],
+  ['@challenges', 'التحديات الشهرية', 'Monthly challenges', 'كل يوم لوّن دائرة كل عبادة أديتها، ولكل أسبوع تحدٍّ جديد.', 'Each day colour a circle for every worship you did; a new challenge every week.'],
+  ['@mood', 'كيف قلبك اليوم؟', 'How is your heart today?', 'اختر وجهًا يعبّر عن شعورك — يراه مشرفك ليطمئن عليك.', 'Pick the face that matches how you feel — your supervisor sees it.'],
+  ['.libcard', 'مكتبة المصادر', 'Resource library', 'كل ما تحتاجه لبحثك: كتيّبات المشروع، كيف توثّق مصادرك، ومواقع موثوقة.', 'Everything for your research: booklets, how to cite, trusted websites.'],
+  ['.flips', 'أركان السعادة OMAR FLOW', 'The OMAR FLOW pillars', 'اضغط أي بطاقة لتقلبها وتعرف معناها.', 'Tap any card to flip it and learn what it means.'],
+  ['.tab[href="#journey"]', 'رحلتي', 'My journey', 'كل المحطات بالترتيب. كل محطة فيها عدة مهام، والتقييم الذاتي يظهر على الطريق.', 'All stations in order; each has several tasks. Self-assessments appear on the road.'],
+  ['.tab[href="#quran"]', 'القرآن', 'Quran', 'استمع للشيخ الحصري والكلمة تُلوَّن أثناء التلاوة، ثم احفظ وسمّع بصوتك.', 'Listen to Al-Husary as each word lights up, then memorize and recite aloud.'],
+  ['.tab[href="#portfolio"]', 'أعمالي', 'My work', 'ارفع صورك وفيديوهاتك — تُحفظ في مجلدك على درايف المدرسة.', 'Upload photos and videos — saved to your folder in the school Drive.'],
+  ['.tab[href="#team"]', 'فريقي', 'My team', 'تقدّم فريقك، لوحة الشرف، وأوسمتك.', 'Team progress, the leaderboard and your badges.'],
+  ['[data-account]', 'حسابي', 'My account', 'من هنا تغيّر كلمة المرور.', 'Change your password here.'],
+  ['[data-howto]', 'تحتاج مساعدة؟', 'Need help?', '', '']
+];
+const tourTarget = (sel) => { const pick = (q) => [...document.querySelectorAll(q)].find(e => e.offsetParent && e.getBoundingClientRect().width);
+  if (sel === '@deadlines') return [...document.querySelectorAll('main section')].find(x => !x.classList.contains('hero') && x.querySelector('a[href^="#station-"]'));
+  if (sel === '@challenges') return pick('main a[href="#challenges"]')?.closest('section');
+  if (sel === '@mood') return pick('.moods')?.closest('section');
+  return pick(sel); };
+const tourVideo = () => db.settings?.tourVideo || 'media/intro.mp4';
 function tour(stu, replay) {
-  let k = 0; const ios = /iPhone|iPad/.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  const done = () => { (db.toured ||= {})[stu.id] = 1; save(); sc.remove(); if (!replay) remind(stu); };
-  const sc = sheet(`<div id="tr"></div>`); sc.querySelector('.sheet').classList.add('tour');
-  sc.onclick = (e) => { if (e.target === sc) done(); };
-  const draw = () => { const [ic, ar, en, dAr, dEn] = TOUR[k], last = k === TOUR.length - 1, perm = 'Notification' in window ? Notification.permission : 'none';
-    $('#tr', sc).innerHTML = `<div class="stack" style="text-align:center"><div class="tourart">${I(ic, 'width=56 height=56')}</div><h2>${AR() ? ar : en}</h2><p class="muted">${AR() ? dAr : dEn}</p>
-      ${last ? (perm === 'granted' ? `<span class="chip" style="margin:auto">${I('check')} ${tx('الإشعارات مفعّلة', 'Notifications on')}</span>` : ios && !standalone ? `<p class="small" style="color:var(--o2)">${tx('على الآيفون: أضف التطبيق للشاشة الرئيسية أولًا (زر المشاركة ← إضافة إلى الشاشة الرئيسية)، ثم افتحه من الأيقونة واسمح بالإشعارات.', 'On iPhone: add the app to your Home Screen first (Share → Add to Home Screen), open it from the icon, then allow notifications.')}</p>`
-        : perm === 'denied' ? `<p class="small muted">${tx('الإشعارات مرفوضة — يمكنك تفعيلها من إعدادات المتصفح.', 'Notifications are blocked — enable them in browser settings.')}</p>` : perm === 'none' ? '' : `<button class="btn o block" data-np>${I('sparkle')} ${tx('اسمح بالإشعارات', 'Allow notifications')}</button>`) : ''}
-      <div class="dots">${TOUR.map((_, j) => `<i class="${j === k ? 'on' : ''}"></i>`).join('')}</div>
-      <div class="row"><button class="btn ghost" data-sk>${last ? tx('لاحقًا', 'Later') : tx('تخطَّ', 'Skip')}</button><button class="btn grow" data-nx>${last ? tx('ابدأ رحلتي', 'Start my journey') : t('nextBtn')}</button></div></div>`;
-    $('[data-sk]', sc).onclick = done; $('[data-nx]', sc).onclick = () => { if (last) return done(); k++; draw(); };
-    $('[data-np]', sc) && ($('[data-np]', sc).onclick = async () => { const r = await Notification.requestPermission(); log(`Notifications ${r} for ${stu.name}`);
-      if (r === 'granted') notify(t('appName'), tx('تم! سنذكّرك بمواعيد التسليم والتحديات 🌟', "Done! We'll remind you about deadlines and challenges 🌟"), location.pathname + '#home'); draw(); }); };
+  const steps = TOUR.filter(x => tourTarget(x[0])); let k = -1;
+  const ov = document.createElement('div'); ov.className = 'ctour'; document.body.append(ov);
+  const done = () => { (db.toured ||= {})[stu.id] = 1; save(); ov.remove(); scrollTo({ top: 0, behavior: 'smooth' }); if (!replay) remind(stu); };
+  const vid = tourVideo(), yid = ytId(vid), drv = /^[\w-]{20,}$/.test(vid) ? vid : null;
+  const media = yid ? `<iframe src="https://www.youtube-nocookie.com/embed/${yid}?rel=0&playsinline=1" allowfullscreen style="width:100%;aspect-ratio:16/9;border:0;border-radius:16px;margin:8px 0 12px"></iframe>`
+    : drv ? `<iframe src="https://drive.google.com/file/d/${drv}/preview" allowfullscreen style="width:100%;aspect-ratio:16/9;border:0;border-radius:16px;margin:8px 0 12px"></iframe>` : `<video src="${esc(vid)}" controls playsinline preload="metadata" poster="icons/icon-512.png"></video>`;
+  const center = (html) => { ov.innerHTML = `<div class="scrim0"></div><div class="center stack">${html}</div>`; };
+  const intro = () => center(`<img src="icons/gpis-logo.png" alt="" style="width:58px;margin:auto"><h2>${tx('أهلًا بك في Qualities', 'Welcome to Qualities')}</h2><p class="muted small">${tx('شاهد الفيديو القصير، ثم نأخذك في جولة سريعة داخل التطبيق.', 'Watch the short video, then we’ll take you on a quick tour of the app.')}</p>${media}
+    <div class="row"><button class="btn ghost" data-sk>${tx('تخطَّ', 'Skip')}</button><button class="btn grow" data-go>${tx('ابدأ الجولة', 'Start the tour')} ${chev(16)}</button></div>`);
+  const finale = () => { const ios = /iPhone|iPad/.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone, perm = 'Notification' in window ? Notification.permission : 'none';
+    center(`<div class="tourart">${I('sparkle', 'width=56 height=56')}</div><h2>${tx('لا تفوّتك المواعيد', 'Never miss a deadline')}</h2><p class="muted">${tx('اسمح بالإشعارات لنذكّرك قبل موعد التسليم بيومين وفي يوم الموعد.', 'Allow notifications so we remind you 2 days before and on the deadline day.')}</p>
+      ${perm === 'granted' ? `<span class="chip" style="margin:auto">${I('check')} ${tx('الإشعارات مفعّلة', 'Notifications on')}</span>` : ios && !standalone ? `<p class="small" style="color:var(--o2)">${tx('على الآيفون: أضف التطبيق للشاشة الرئيسية أولًا (زر المشاركة ← إضافة إلى الشاشة الرئيسية)، ثم افتحه من الأيقونة واسمح بالإشعارات.', 'On iPhone: add the app to your Home Screen first (Share → Add to Home Screen), open it from the icon, then allow notifications.')}</p>`
+        : perm === 'denied' ? `<p class="small muted">${tx('الإشعارات مرفوضة — يمكنك تفعيلها من إعدادات المتصفح.', 'Notifications are blocked — enable them in browser settings.')}</p>` : perm === 'none' ? '' : `<button class="btn o block" data-np>${I('sparkle')} ${tx('اسمح بالإشعارات', 'Allow notifications')}</button>`}
+      <button class="btn block" data-sk>${tx('ابدأ رحلتي', 'Start my journey')}</button>`);
+    $('[data-np]', ov) && ($('[data-np]', ov).onclick = async () => { const r = await Notification.requestPermission(); log(`Notifications ${r} for ${stu.name}`);
+      if (r === 'granted') notify(t('appName'), tx('تم! سنذكّرك بمواعيد التسليم والتحديات 🌟', "Done! We'll remind you about deadlines and challenges 🌟"), location.pathname + '#home'); finale(); }); };
+  const spot = () => { const [sel, ar, en, dAr, dEn] = steps[k], el = tourTarget(sel); if (!el) { k++; return draw(); }
+    if (!el.closest('.tabbar')) { const r0 = el.getBoundingClientRect(); if (r0.top < 70 || r0.bottom > innerHeight - 200) window.scrollTo({ top: Math.max(0, scrollY + r0.top + r0.height / 2 - innerHeight * .4), behavior: 'instant' }); }
+    const r = el.getBoundingClientRect(), pad = 6, h = { top: r.top - pad, left: r.left - pad, width: r.width + pad * 2, height: r.height + pad * 2 };
+    const help = sel === '[data-howto]';
+    ov.innerHTML = `<div class="hole" style="top:${h.top}px;left:${h.left}px;width:${h.width}px;height:${h.height}px"></div><div class="tip"><h3>${AR() ? ar : en}</h3><p>${help ? tx('من صفحة الدخول أو زر «كيف أستخدمه؟» تجد الأسئلة الشائعة ويمكنك إعادة هذه الجولة.', 'From “How to use” you find FAQs and can replay this tour.') : AR() ? dAr : dEn}</p>
+      <div class="row between"><span class="count">${N(k + 1)} / ${N(steps.length)}</span><span class="row"><button class="btn ghost sm" data-sk>${tx('تخطَّ', 'Skip')}</button>${k ? `<button class="btn ghost sm" data-bk>${t('back')}</button>` : ''}<button class="btn sm" data-nx>${t('nextBtn')}</button></span></div></div>`;
+    const tip = $('.tip', ov), tw = tip.offsetWidth, th = tip.offsetHeight, below = innerHeight - (h.top + h.height) > th + 20;
+    tip.style.top = (below ? h.top + h.height + 12 : Math.max(12, h.top - th - 12)) + 'px';
+    tip.style.left = Math.min(innerWidth - tw - 12, Math.max(12, r.left + r.width / 2 - tw / 2)) + 'px';
+    $('[data-bk]', ov) && ($('[data-bk]', ov).onclick = () => { k--; draw(); }); $('[data-nx]', ov).onclick = () => { k++; draw(); }; };
+  const draw = () => { if (k < 0) intro(); else if (k >= steps.length) finale(); else spot();
+    $$('[data-sk]', ov).forEach(b => b.onclick = done); $('[data-go]', ov) && ($('[data-go]', ov).onclick = () => { $('video', ov)?.pause(); k = 0; draw(); }); };
   draw();
+  addEventListener('resize', () => ov.isConnected && k >= 0 && k < steps.length && spot(), { passive: true });
 }
 function recall() {
   const pool = ST().flatMap(s => s.steps.filter(x => x.t === 'quiz' && x.opts?.length)).sort(() => Math.random() - .5).slice(0, 3); let i = 0, score = 0;
@@ -290,14 +345,18 @@ function viewStation(id) {
     <p class="tiny" style="color:var(--o2);font-weight:700">${step.review ? tx('مراجعة سريعة مما سبق', 'Quick review of earlier stations') : esc(L(s))}</p><div id="sb" class="stack"></div></main>
     <div class="sticky-actions"><div class="in"><button class="btn ghost" data-prev ${i ? '' : 'disabled'}>${t('back')}</button><button class="btn grow" data-next>${i === steps.length - 1 ? t('submit') : t('nextBtn')}</button></div></div>`;
     renderStep(step, $('#sb'), ans, stu, s, 'q' + (i - 1));
+    if (step.t in WRITTEN && step.t !== 'text' && minW(step)) { const ta = $('#sb textarea[data-t]'), mw = minW(step);
+      ta.insertAdjacentHTML('afterend', `<div class="wc"><div class="bar"><i data-cb></i></div><p class="tiny muted"><span data-c></span> · ${tx(`على الأقل ${N(mw)} كلمة`, `at least ${mw} words`)}</p></div>`);
+      const c = $('#sb [data-c]'), cb = $('#sb [data-cb]'), cnt = () => { const n = wordsIn(ta.value); c.textContent = tx('عدد الكلمات: ', 'Words: ') + N(n); c.style.color = n < mw ? 'var(--o2)' : 'var(--g)'; cb.style.width = Math.min(100, n / mw * 100) + '%'; };
+      cnt(); ta.addEventListener('input', cnt); }
     if (step.due) $('#sb').insertAdjacentHTML('afterbegin', `<span class="chip ${lateBy(step.due) ? 'red' : 'o'}" style="align-self:flex-start">${I('calendar', 'width=13')} ${tx('موعد هذه المهمة', 'This task is due')} ${Q.date(step.due)}</span>`);
     $('[data-x]').onclick = () => go('journey');
     $('[data-prev]').onclick = () => { i--; draw(); scrollTo(0, 0); };
     $('[data-next]').onclick = () => {
       const k = 'q' + (i - 1);
       if (step.t === 'quiz' && ans[k] == null) return toast(tx('اختر إجابة أولًا', 'Pick an answer first'));
-      if (step.t === 'text') { const n = (ans[k] || '').trim().split(/\s+/).filter(Boolean).length;
-        if (step.minWords && n < step.minWords) return toast(tx(`اكتب ${N(step.minWords)} كلمة على الأقل (كتبت ${N(n)})`, `Write at least ${step.minWords} words (you wrote ${n})`));
+      if (step.t in WRITTEN) { const n = wordsIn(step.t === 'text' ? ans[k] : ans[WRITTEN[step.t]]), mw = minW(step);
+        if (mw && n < mw) { $('textarea[data-t]')?.focus(); return toast(tx(`اكتب ${N(mw)} كلمة على الأقل — كتبت ${N(n)}`, `Write at least ${mw} words — you wrote ${n}`)); }
         if (step.maxWords && n > step.maxWords) return toast(tx(`الحد الأقصى ${N(step.maxWords)} كلمة`, `Maximum ${step.maxWords} words`)); }
       i++; if (i === steps.length) submit(); else { draw(); scrollTo(0, 0); } };
   };
@@ -320,6 +379,9 @@ function viewStation(id) {
   };
   draw();
 }
+const WRITTEN = { text: null, scale: 'scaleWhy', self: 'scaleWhy', pillars: 'missing', mission: 'mission' };
+const minW = (step) => step.t in WRITTEN ? (step.minWords ?? 50) : 0;
+const wordsIn = (v) => String(v || '').trim().split(/\s+/).filter(Boolean).length;
 const ytId = (u) => (String(u || '').match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/) || [])[1];
 function renderStep(step, box, ans, stu, s, k) {
   const upd = () => save(), head = (txt) => `<h2 style="margin:4px 0 6px">${esc(txt)}</h2>`, opt = (o) => AR() ? o[0] : (o[1] || o[0]);
@@ -347,10 +409,10 @@ function renderStep(step, box, ans, stu, s, k) {
       <label class="field"><span>${tx('أيّ ركن ينقصك؟ وكيف تقوّيه؟', 'Which pillar is missing? How will you grow it?')}</span><textarea data-t placeholder="${t('writeHere')}">${esc(ans.missing || '')}</textarea></label>`;
       $$('[data-p]', box).forEach(b => b.onclick = () => { const p = b.dataset.p; ans.pillars = ans.pillars.includes(p) ? ans.pillars.filter(x => x !== p) : [...ans.pillars, p]; b.classList.toggle('on'); upd(); });
       $('[data-t]', box).oninput = (e) => { ans.missing = e.target.value; upd(); }; break;
-    case 'text': { const lim = [step.minWords && tx(`على الأقل ${N(step.minWords)} كلمة`, `at least ${step.minWords} words`), step.maxWords && tx(`وحد أقصى ${N(step.maxWords)}`, `max ${step.maxWords}`)].filter(Boolean).join(' ');
+    case 'text': { const mw0 = minW(step); const lim = [mw0 && tx(`على الأقل ${N(mw0)} كلمة`, `at least ${mw0} words`), step.maxWords && tx(`وحد أقصى ${N(step.maxWords)}`, `max ${step.maxWords}`)].filter(Boolean).join(' ');
       box.innerHTML = `${head(L(step))}<textarea data-t placeholder="${t('writeHere')}" style="min-height:220px">${esc(ans[k] || '')}</textarea><div class="wc"><div class="bar"><i data-cb></i></div><p class="tiny muted"><span data-c></span>${lim ? ' · ' + lim : ''}</p></div>`;
       const ta = $('[data-t]', box), c = $('[data-c]', box), cb = $('[data-cb]', box), cnt = () => { const n = ta.value.trim().split(/\s+/).filter(Boolean).length; c.textContent = tx('عدد الكلمات: ', 'Words: ') + N(n);
-        c.style.color = step.minWords && n < step.minWords ? 'var(--o2)' : 'var(--g)'; cb.style.width = Math.min(100, step.minWords ? n / step.minWords * 100 : 100) + '%'; };
+        c.style.color = mw0 && n < mw0 ? 'var(--o2)' : 'var(--g)'; cb.style.width = Math.min(100, mw0 ? n / mw0 * 100 : 100) + '%'; };
       cnt(); ta.oninput = () => { ans[k] = ta.value; cnt(); upd(); }; break; }
     case 'mission': ans.mission ??= L(step, 'draft'); box.innerHTML = `${head(L(step))}<p class="small muted">${tx('هذه مسودّة لتبدأ منها. غيّر فيها حتى تصبح رسالتك أنت.', 'A draft to start from. Change it until it is truly yours.')}</p><div class="paper"><textarea data-t style="border:0;background:transparent;font-size:19px;min-height:150px">${esc(ans.mission)}</textarea></div>`;
       $('[data-t]', box).oninput = (e) => { ans.mission = e.target.value; upd(); }; break;
@@ -386,7 +448,7 @@ function bindDrop(box, stu, stId, after) {
 let player = null, recog = null;
 function viewQuran(pre) {
   const stu = me(); const keys = [...new Set([...(pre ? [pre] : []), virtue(stu.virtue).ayah, ...Q.expandAyat(db.ayat[stu.team] || []), ...Q.expandAyat(db.ayat.shared)])];
-  let mode = 'listen', sel = 0, level = 0, opts = { speed: 1, repeat: 1, gap: false, teacher: false }, verses = [], showText = false;
+  let mode = pre ? 'mem' : 'listen', sel = 0, level = 0, opts = { speed: 1, repeat: 1, gap: false, teacher: false }, verses = [], showText = false;
   db.listens[stu.id] ||= {}; db.recites[stu.id] ||= {}; db.reps[stu.id] ||= {};
   player?.pause(); recog?.stop(); recog = null;
   const counts = () => { const tl = $('[data-tl]'), tr = $('[data-tr]'); if (tl) tl.textContent = N(listensOf(stu.id)); if (tr) tr.textContent = N(recitesOf(stu.id)); };
@@ -425,10 +487,14 @@ function viewQuran(pre) {
       <div class="mushaf"><p class="ayah">${tk.map((w, k) => `<span class="w ${level === 2 ? 'hid' : ''}" data-w="${k}" data-vw="${sel}-${k}">${level === 1 ? esc(Q.Quran.firstLetters(w)) : esc(w)}</span>`).join(' ')} <span class="num">${N(v.n)}</span></p></div>
       <p class="tiny muted" style="text-align:center">${t('q_tapPeek')}</p>
       <section class="card row between wrap"><div class="row"><div class="ring sm" style="--p:${Math.min(100, reps / goal * 100)}"><b>${N(reps)}</b></div><div><b>${tx('عدّاد التكرار', 'Repetition counter')}</b><p class="tiny muted">${tx(`الهدف ${N(goal)} مرات لتثبيت الآية`, `Goal: ${goal} times to lock it in`)}</p></div></div><button class="btn o sm" data-rep>+${N(1)} ${tx('كرّرتها', 'Repeated')}</button></section>
-      <button class="btn ghost block" data-hear>${I('play')} ${t('q_listen')}</button>`;
+      <button class="btn ghost block" data-hear>${I('play')} ${t('q_listen')}</button>
+      <section class="card stack"><div class="row between wrap"><div><b>${tx('المراجعة اليومية', 'Daily review')}</b><p class="tiny muted">${(revOf(stu.id).next[v.key] || iso(Q.TODAY)) <= iso(Q.TODAY) ? tx('هذه الآية تحتاج مراجعة اليوم', 'This verse is due today') : tx('المراجعة القادمة: ', 'Next review: ') + Q.date(revOf(stu.id).next[v.key])}</p></div><button class="btn sm" data-revd>${I('check')} ${tx('راجعتها اليوم', 'Reviewed today')}</button></div>
+        <div class="row between"><span class="small">${tx('تذكير يومي بالمراجعة', 'Daily review reminder')}</span><input type="time" class="input" data-rt value="${esc(revOf(stu.id).time)}" style="max-width:130px"></div></section>`;
       $$('[data-lv]').forEach(b => b.onclick = () => { level = +b.dataset.lv; draw(); });
       $$('[data-w]').forEach(w => w.onclick = () => { w.textContent = tk[+w.dataset.w]; w.classList.remove('hid'); w.classList.add('peek'); });
       $('[data-hear]').onclick = () => player.play(sel);
+      $('[data-revd]').onclick = () => { markReviewed(stu, v.key); confetti(); toast(tx('أحسنت! سنذكّرك بها في موعدها ✓', "Well done! We'll remind you when it's due ✓")); const nx = dueVerses(stu).find(k => k !== v.key); if (nx) { sel = verses.findIndex(x => x.key === nx); if (sel < 0) sel = 0; } draw(); };
+      $('[data-rt]').onchange = (e) => { revOf(stu.id).time = e.target.value || '19:00'; save(); toast(tx('تم ضبط التذكير ✓', 'Reminder set ✓')); if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); };
       $('[data-rep]').onclick = () => { db.reps[stu.id][v.key] = reps + 1; save(); if (reps + 1 === goal) confetti(); draw(); };
     } else recitePane();
   }
@@ -478,10 +544,23 @@ function viewQuran(pre) {
 }
 
 /* ---------- portfolio & team ---------- */
+/* ---------- resource library ---------- */
+const libIcon = { pdf: 'file', video: 'play', sheet: 'grid', web: 'globe' };
+const driveUrl = (id, preview) => `https://drive.google.com/file/d/${id}/${preview ? 'preview' : 'view'}`;
+function viewLibrary() {
+  const L2 = db.library || Q.LIBRARY;
+  stuShell(`<main class="stack-lg dgrid"><section class="card hero stack span2"><span class="badge" style="background:#ffffff22;color:#fff">${I('search')}</span><h1>${tx('مكتبة المصادر', 'Resource library')}</h1><p class="muted">${tx('كل ما تحتاجه لبحثك في مكان واحد. تأكد دائمًا من صحة الحديث قبل أن تكتبه، واكتب مصدر كل معلومة.', 'Everything for your research in one place. Always check a hadith before you write it, and cite every source.')}</p></section>
+  ${L2.map(c => `<section class="card stack"><h3>${I(c.icon, 'width=18 style="vertical-align:-3px;color:var(--o2)"')} ${esc(AR() ? c.ar : c.en || c.ar)}</h3><div class="list">${c.items.map((x, j) => `<button data-li="${c.id}|${j}"><span class="badge">${I(libIcon[x.type] || 'file')}</span><span class="grow"><b class="small" style="display:block">${esc(x.t)}</b><span class="tiny muted">${esc(x.d || '')}</span></span>${x.type === 'web' ? I('share', 'width=16') : chev(16)}</button>`).join('')}</div></section>`).join('')}
+  <section class="card stack span2"><h3>${I('sparkle', 'width=18 style="vertical-align:-3px;color:var(--o2)"')} ${tx('معاني الصفات السبع', 'The seven virtues')}</h3>${Q.VIRTUES.map(v => `<details class="card flat"><summary>${esc(v.ar)} — ${esc(v.people)}</summary><p class="small"><b>${tx('لغةً', 'Literally')}:</b> ${esc(v.lugha)}</p><p class="small"><b>${tx('اصطلاحًا', 'Meaning')}:</b> ${esc(v.istilah)}</p><p class="tiny muted">${tx('آيات الحب', 'Love verses')}: ${v.love.map(a => `<a class="link" href="#quran-${a.replace(':', '-')}">${esc(Q.rangeLabel(a))}</a>`).join(' · ')}</p></details>`).join('')}</section></main>`, 'portfolio');
+  $$('[data-li]').forEach(b => b.onclick = () => { const [cid, j] = b.dataset.li.split('|'), x = L2.find(c => c.id === cid).items[+j];
+    if (x.type === 'web' || !x.drive) return open(x.url, '_blank', 'noopener');
+    sheet(`<div class="stack"><div class="row between"><h3>${esc(x.t)}</h3><button class="iconbtn" data-close>${I('x')}</button></div><div style="position:relative;width:100%;aspect-ratio:${x.type === 'video' ? '16/9' : '3/4'};max-height:72dvh;border-radius:14px;overflow:hidden;background:#eee"><iframe src="${driveUrl(x.drive, true)}" allow="autoplay" allowfullscreen style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe></div>
+      <a class="btn ghost block" href="${driveUrl(x.drive)}" target="_blank" rel="noopener">${I('drive')} ${tx('افتح في درايف', 'Open in Drive')}</a></div>`, null, true); });
+}
 function viewPortfolio() {
   const stu = me(), mine = db.files.filter(f => f.sid === stu.id);
   const needed = myStations(stu).filter(s => ['open', 'draft', 'back'].includes(status(stu, s)) && s.steps.some(x => x.t === 'upload') && !db.files.some(f => f.sid === stu.id && f.st === s.id));
-  stuShell(`<main class="stack-lg dgrid"><section class="card hero stack span2"><h1>${t('myFiles')}</h1><p class="muted">${t('filesTo', { p: drivePath(stu) })}</p></section>
+  stuShell(`<main class="stack-lg dgrid"><section class="card hero stack span2"><h1>${t('myFiles')}</h1><p class="muted">${t('filesTo', { p: drivePath(stu) })}</p><a class="btn o sm" href="#library" style="align-self:flex-start">${I('search')} ${tx('مكتبة المصادر', 'Resource library')}</a></section>
   ${needed.length ? `<section class="card stack span2"><h3>${tx('مطلوب منك رفعه', 'Waiting for your upload')}</h3>${needed.map(s => `<a class="row between link" href="#station-${s.id}"><span class="row">${I(s.icon, 'width=18')} ${esc(L(s))}</span>${chev()}</a>`).join('')}</section>` : ''}
   <section class="stack"><h3>${t('uploadNew')}</h3><label class="field"><span>${t('stations')}</span><select id="pst">${myStations(stu).map(s => `<option value="${s.id}">${N(s.n)} · ${esc(L(s))}</option>`).join('')}</select></label><div id="dz">${dropZone()}</div></section>
   <section class="card"><h3>${t('myFiles')}</h3><div class="list">${mine.length ? mine.slice().reverse().map(fileRow).join('') : `<p class="muted">${t('noFiles')}</p>`}</div></section></main>`, 'portfolio');
@@ -522,7 +601,7 @@ function howTo() {
     ['التسميع لا يسمعني على الآيفون', 'تأكد أن «الإملاء» مفعّل: الإعدادات ← عام ← لوحة المفاتيح ← تفعيل الإملاء، واسمح لـ Safari بالميكروفون.'], ['ما هي التحديات الشهرية؟', 'كل يوم تلوّن دائرة كل عبادة أديتها، ولكل أسبوع تحدٍّ خاص، وفي آخر الشهر تحصد دوائرك وتحصل على شهادة البطل.'], ['نسيت كلمة المرور', 'اضغط «نسيت كلمة المرور؟» أو كلّم مسؤول المشروع ليعيد ضبطها فورًا.']]
     : [['How do I sign in?', 'Use the username and password from your supervisor; change it later from the lock button.'], ['How do I do a station?', 'Open Journey and tap the open station. Each station has several tasks, one per screen, saved automatically.'],
     ['How do I memorize verses?', 'In Quran: listen (the word being recited lights up), then Memorize with the counter, then Recite: tap the mic, recite, tap Stop.'], ['Recite does not hear me on iPhone', 'Turn on Dictation: Settings → General → Keyboard → Enable Dictation, and allow Safari to use the microphone.'], ['What are monthly challenges?', 'Colour a circle for each worship you do each day; every week has its own challenge; at month end you earn a certificate.'], ['I forgot my password', 'Tap “Forgot your password?” or ask the project lead for an instant reset.']];
-  sheet(`<div class="stack"><h2>${t('howTo')}</h2>${faq.map(([q, a]) => `<details class="card flat"><summary>${q}</summary><p class="small muted">${a}</p></details>`).join('')}${session?.role === 'student' ? `<button class="btn ghost block" data-tour>${I('sparkle')} ${tx('أعد الجولة التعريفية', 'Replay the welcome tour')}</button>` : ''}<button class="btn o block" data-ins>${I('phone')} ${t('install')}</button></div>`, s => { $('[data-ins]', s).onclick = () => { s.remove(); install(); }; $('[data-tour]', s) && ($('[data-tour]', s).onclick = () => { s.remove(); tour(me(), true); }); });
+  sheet(`<div class="stack"><h2>${t('howTo')}</h2>${faq.map(([q, a]) => `<details class="card flat"><summary>${q}</summary><p class="small muted">${a}</p></details>`).join('')}${session?.role === 'student' ? `<button class="btn ghost block" data-tour>${I('sparkle')} ${tx('أعد الجولة التعريفية', 'Replay the welcome tour')}</button>` : ''}<button class="btn o block" data-ins>${I('phone')} ${t('install')}</button></div>`, s => { $('[data-ins]', s).onclick = () => { s.remove(); install(); }; $('[data-tour]', s) && ($('[data-tour]', s).onclick = () => { s.remove(); if (location.hash !== '#home') { location.hash = 'home'; setTimeout(() => tour(me(), true), 500); } else tour(me(), true); }); });
 }
 function install() {
   if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt.userChoice.finally(() => { deferredPrompt = null; }); return; }
@@ -547,6 +626,7 @@ function render() {
     else if (h.startsWith('mirror-')) Q.V.viewMirror(h.slice(7));
     else if (h.startsWith('quran')) viewQuran(h.length > 6 ? h.slice(6).replace('-', ':') : null);
     else if (h === 'challenges') Q.V.viewChallenges();
+    else if (h === 'library') viewLibrary();
     else ({ journey: viewJourney, portfolio: viewPortfolio, team: viewTeam }[h] || viewHome)();
   } else if (r === 'sup' || (r === 'owner' && h.startsWith('review'))) Q.V.viewReview(h.startsWith('review-') ? h.slice(7) : null);
   else if (r === 'principal' || (r === 'owner' && h === 'dash')) Q.V.viewDash();
@@ -566,6 +646,6 @@ document.documentElement.lang = Q.lang; document.documentElement.dir = AR() ? 'r
 /* shared core for js/panels.js */
 Q.V = Q.V || {};
 Q.C = { $, $$, esc, t, L, I, N, AR, tx, pct, root, iso, get db() { return db; }, set db(v) { db = v; }, seed, save, log, get session() { return session; }, me, ST, team, station, virtue, subOf, sharedSt, trackSt, myStations,
-  daysTo, lateBy, lateChip, initials, gradeSum, gradeMax, listensOf, recitesOf, criteria, status, stChip, toast, sheet, confetti, chev, backI, topbar, tabsBar, stuShell, tabbar, honorBoard, honorCard, bindHonor, fileRow, go, render, renderStep, teamPct };
+  daysTo, lateBy, lateChip, revWeek, revStreak, initials, gradeSum, gradeMax, listensOf, recitesOf, criteria, status, stChip, toast, sheet, confetti, chev, backI, topbar, tabsBar, stuShell, tabbar, honorBoard, honorCard, bindHonor, fileRow, go, render, renderStep, teamPct };
 Q.boot = () => { render(); if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); };
 }

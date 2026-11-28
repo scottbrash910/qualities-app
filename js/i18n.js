@@ -2,7 +2,7 @@ window.Q = window.Q || {};
 Q.STR = {
   appName: ['Qualities', 'Qualities'],
   appSub: ['مشروع الصفات والسعادة', 'The Virtues & Happiness Project'],
-  school: ['مدارس الأرض الخضراء الدولية', 'Green Land International Schools'],
+  school: ['مدارس الأرض المخضرة الدولية', 'Green Land International Schools'],
   signIn: ['دخول', 'Sign in'], user: ['اسم المستخدم', 'Username'], pass: ['كلمة المرور', 'Password'],
   keep: ['تذكّرني على هذا الجهاز', 'Keep me signed in'], trouble: ['نسيت كلمة المرور؟', 'Forgot your password?'],
   troubleMsg: ['كلِّم مشرفك أو مسؤول المشروع — يعيد ضبطها في ثوانٍ.', 'Ask your supervisor or the project lead — they reset it in seconds.'],

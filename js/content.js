@@ -132,3 +132,29 @@ Q.CRITERIA = {
   ambassadors: ['وضوح الرسالة', 'جودة المنتج التسويقي', 'الوصول إلى الفئة المستهدفة', 'نتائج الاستبيان (الهدف ٨٠٪)'],
   action: ['تحديد المشكلة بدقة', 'خطة المبادرة', 'تنفيذ المبادرة وروح الفريق', 'قياس الأثر (الهدف ٨٠٪ رضا)']
 };
+
+/* ---- library (from the owner's «المصادر» folder in the school Drive). Owner can edit it in the control panel. ---- */
+Q.LIBRARY = [
+  { id: 'books', ar: 'كتيّبات المشروع', en: 'Project booklets', icon: 'book', items: [
+    { t: 'الطريق إلى حب الله: إحسان الإحسان', d: 'الكتيّب الأساسي للمشروع — ابدأ به.', type: 'pdf', drive: '1E5K7VamxUKnpju6h3mdcNl4eO4TAC7Vg' },
+    { t: 'الطريق إلى الله هو الصراط المستقيم', d: 'كتيّب يشرح الطريق إلى الله خطوة بخطوة.', type: 'pdf', drive: '1xWssK3JzhQW8-EhD-sy-UsuL3oNdjkpk' }] },
+  { id: 'skills', ar: 'مهارات البحث', en: 'Research skills', icon: 'search', items: [
+    { t: 'كيف أنسّق بحثي؟', d: 'فيديو قصير: شكل البحث، العناوين، الخط والمسافات.', type: 'video', drive: '1GNGgQSNngLg2R-WGyarsxWjUKXT0_vuj' },
+    { t: 'كيف أوثّق مصادري؟', d: 'محاضرة التوثيق اليدوي: كيف تكتب المرجع بطريقة صحيحة.', type: 'pdf', drive: '1tVm3C1Ak_fuJ9yMP5LmbwNNDQLTu_TsG' },
+    { t: 'معاني الصفات السبع (الملف الأصلي)', d: 'المعنى اللغوي والاصطلاحي لكل صفة من صفات من أحبهم الله.', type: 'sheet', drive: '17rdUjZpAsQRhJgxVssy02PTc7Ph760U0' }] },
+  { id: 'quran', ar: 'القرآن الكريم وتفسيره', en: 'Quran & tafsir', icon: 'book', items: [
+    { t: 'المصحف الذهبي', d: 'المصحف مع التفسير والتلاوات.', type: 'web', url: 'https://goldenquran.org/ar/quran/1' },
+    { t: 'المصحف الإلكتروني — جامعة الملك سعود', d: 'مصحف المدينة بتلاوة الشيخ الحصري والتفاسير.', type: 'web', url: 'https://quran.ksu.edu.sa/index.php?ui=1#aya=1_1&m=hafs&qaree=husary&trans=ar_mu' },
+    { t: 'الموسوعة الشاملة للتفسير', d: 'تفاسير القرآن الكريم في مكان واحد.', type: 'web', url: 'https://quran-tafsir.net/' },
+    { t: 'برنامج آيات', d: 'برنامج للبحث في القرآن وتفسيره.', type: 'web', url: 'https://ayat.sourceforge.net/' }] },
+  { id: 'hadith', ar: 'الحديث والفتوى', en: 'Hadith & rulings', icon: 'shield', items: [
+    { t: 'الدرر السنية', d: 'للتأكد من صحة الحديث قبل أن تكتبه.', type: 'web', url: 'https://dorar.net/' },
+    { t: 'إسلام ويب', d: 'مقالات وفتاوى وموسوعة حديثية.', type: 'web', url: 'https://www.islamweb.net/ar/' },
+    { t: 'موقع الشيخ ابن باز', d: 'فتاوى ومقالات.', type: 'web', url: 'https://binbaz.org.sa/' }] },
+  { id: 'libs', ar: 'مكتبات وموسوعات', en: 'Libraries', icon: 'folder', items: [
+    { t: 'المكتبة الشاملة', d: 'آلاف الكتب الإسلامية للبحث.', type: 'web', url: 'https://shamela.ws/' },
+    { t: 'الموسوعة الشاملة', d: 'موسوعة إسلامية شاملة.', type: 'web', url: 'https://islamport.com/' },
+    { t: 'صيد الفوائد', d: 'مقالات وكتيّبات مفيدة.', type: 'web', url: 'http://saaid.org/' },
+    { t: 'مكتبة نور', d: 'كتب للقراءة والبحث.', type: 'web', url: 'https://www.noor-book.com/' }] }
+];
+Q.REVIEW_GAPS = [1, 2, 4, 7, 15, 30]; // spaced review: days until the next review of a verse
