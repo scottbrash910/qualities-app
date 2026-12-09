@@ -26,6 +26,7 @@ function rpc_(fn, args) {
   if (r.getResponseCode() >= 300) throw new Error(fn + ' ' + r.getResponseCode() + ' ' + r.getContentText());
   const t = r.getContentText(); return t ? JSON.parse(t) : null;
 }
+function me_() { return (roster_().filter(p => p.role === 'owner')[0] || {}).email || ''; }
 function roster_() { return rpc_('q_drive_roster', { secret: SUPABASE_SECRET }) || []; }
 function path_(f, parts) { parts.forEach(p => { const it = f.getFoldersByName(p); f = it.hasNext() ? it.next() : f.createFolder(p); }); return f; }
 function clean_(s) { return String(s || '').replace(/[\\/:*?"<>|]/g, '-').trim().slice(0, 120) || 'بدون اسم'; }
@@ -95,7 +96,7 @@ function mail_(u, people, to, tag) {
     principal: { subject: `${first}، لوحة متابعة مشروع الصفات والسعادة`,
       hello: `أهلًا ${first}، أُعدّت لكم لوحة إدارة المشروع لمتابعة المشروع لحظة بلحظة.`,
       what: ['نسب المشاركة والإنجاز والالتزام بالتحديات', 'تقدّم كل فريق، والسعادة قبل وبعد', 'سجل الدرجات، لوحة الشرف، وأعمال الطلاب المميزة'],
-      first: 'ادخل لترى اللوحة مباشرة — لا يلزمكم أي إجراء.', note: '' },
+      first: 'ادخل لترى اللوحة مباشرة، ومنها تتابع تقدّم كل فريق وكل طالب.', note: 'لأي استفسار يكفي الرد على هذه الرسالة.' },
     owner: { subject: `${first}، لوحة التحكم في Qualities جاهزة`,
       hello: `أهلًا ${first}، أنتِ قائدة المشروع والمشرفة العامة — كل شيء بين يديكِ.`,
       what: ['المحطات والمهام والمواعيد، والآيات، ومعايير التقييم، والتحديات والمكتبة', 'الحسابات وكلمات المرور وطلبات استعادتها', '«عرض كـ»: افتحي التطبيق كما يراه أي طالب أو مشرف'],
@@ -117,7 +118,8 @@ function mail_(u, people, to, tag) {
     <p style="margin:14px 0 0;font-size:13px;color:${C.mute}">يمكنك تغيير كلمة المرور من زر 🔒 بعد الدخول. نسيتها؟ اضغط «نسيت كلمة المرور؟» في صفحة الدخول.</p>
    </div></div>
   <p dir="ltr" style="text-align:center;font-size:12px;color:${C.mute};margin:12px">Qualities · GPIS — sign in at ${APP_URL.replace('https://', '')} with the username and password above.</p></div>`;
-  MailApp.sendEmail({ to: to, subject: tag + R.subject, htmlBody: html, name: 'Qualities · GPIS' });
+  const plain = [String(R.hello).replace(/<[^>]+>/g, ''), '', 'اسم المستخدم: ' + u.username, 'كلمة المرور: ' + u.password, 'الرابط: ' + APP_URL, '', R.what.map(x => '- ' + x).join('\n'), '', 'خطوتك الأولى: ' + R.first, R.note || ''].join('\n');
+  MailApp.sendEmail({ to: to, subject: tag + R.subject, body: plain, htmlBody: html, name: 'Qualities · GPIS', replyTo: me_() });
 }
 
 const PAGE = `<!DOCTYPE html><html lang="ar" dir="rtl"><head><base target="_top"><meta charset="utf-8"><style>
