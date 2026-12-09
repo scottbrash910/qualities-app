@@ -64,29 +64,60 @@ function setupFolders() {
   Logger.log('Folders ready for ' + n + ' students, each shared with its supervisor.');
 }
 
-/* ---------- 3) welcome emails (run sendTestEmail first, then sendWelcomeEmails) ---------- */
-function sendTestEmail() { const me = Session.getEffectiveUser().getEmail(); const u = roster_().filter(x => x.role === 'student')[0]; mail_(u, me); Logger.log('Test email (as ' + u.name + ') sent to ' + me); }
+/* ---------- 3) welcome emails — one per person, written for their role (run sendTestEmails first) ---------- */
+function sendTestEmails() { // sends YOU one sample of each role (student, supervisor, management, owner)
+  const me = Session.getEffectiveUser().getEmail(), people = roster_(); const seen = {};
+  people.forEach(u => { if (seen[u.role]) return; seen[u.role] = 1; mail_(u, people, me, '[تجربة] '); });
+  Logger.log('Sent ' + Object.keys(seen).length + ' sample emails to ' + me);
+}
 function sendWelcomeEmails() {
-  const done = PropertiesService.getScriptProperties(); let n = 0;
-  roster_().forEach(u => { if (!u.email || done.getProperty('sent_' + u.id)) return; mail_(u, u.email); done.setProperty('sent_' + u.id, new Date().toISOString()); n++; Utilities.sleep(400); });
+  const done = PropertiesService.getScriptProperties(), people = roster_(); let n = 0;
+  people.forEach(u => { if (!u.email || done.getProperty('sent_' + u.id)) return; mail_(u, people, u.email, ''); done.setProperty('sent_' + u.id, new Date().toISOString()); n++; Utilities.sleep(400); });
   Logger.log('Sent ' + n + ' welcome emails (people already emailed were skipped).');
 }
-function mail_(u, to) {
-  const role = { student: 'طالب/ة', sup: 'مشرف/ة', principal: 'إدارة المشروع', owner: 'مسؤول المشروع' }[u.role];
-  const first = String(u.name).split(' ')[0];
-  const html = `<div dir="rtl" style="font-family:Tahoma,Arial;font-size:15px;line-height:1.8;color:#17251C;max-width:560px">
-  <div style="background:#126B2E;color:#fff;padding:22px;border-radius:16px 16px 0 0;text-align:center"><div style="font-size:26px;font-weight:bold">Qualities</div><div>مشروع الصفات والسعادة — مدارس الأرض المخضرة الدولية</div></div>
-  <div style="border:1px solid #e5dccb;border-top:0;padding:22px;border-radius:0 0 16px 16px">
-  <p>أهلًا ${first} 🌱</p>
-  <p>يسعدنا أن نرحّب بك في تطبيق <b>Qualities</b> لمشروع الصفات والسعادة${u.role === 'student' ? '، حيث تبدأ رحلتك في المحطات، وتستمع للقرآن بصوت الشيخ الحصري، وتشارك في التحديات الشهرية.' : '.'}</p>
-  <table style="background:#F7F4EC;border-radius:12px;padding:12px 16px;margin:12px 0;width:100%"><tr><td>رابط التطبيق</td><td dir="ltr"><a href="${APP_URL}">${APP_URL.replace('https://', '')}</a></td></tr>
-  <tr><td>اسم المستخدم</td><td dir="ltr"><b>${u.username}</b> (أو بريدك المدرسي)</td></tr><tr><td>كلمة المرور</td><td dir="ltr"><b>${u.password}</b></td></tr><tr><td>دورك</td><td>${role}</td></tr></table>
-  <p><b>ثبّت التطبيق على هاتفك:</b><br>آيفون: افتح الرابط في Safari ← زر المشاركة ← «إضافة إلى الشاشة الرئيسية».<br>أندرويد: افتح الرابط في Chrome ← القائمة ⋮ ← «تثبيت التطبيق».</p>
-  <p>بعد الدخول يمكنك تغيير كلمة المرور من زر القفل 🔒 أعلى الشاشة.${u.role === 'student' ? ' لرفع أعمالك استخدم حسابك المدرسي على جوجل.' : ''}</p>
-  <p style="color:#6b786f;font-size:13px">إن واجهتك أي مشكلة، اضغط «نسيت كلمة المرور؟» في صفحة الدخول أو تواصل مع مسؤولة المشروع.</p>
-  <hr style="border:0;border-top:1px solid #e5dccb"><div dir="ltr" style="font-size:13px;color:#6b786f">Welcome to Qualities! Open ${APP_URL} · username <b>${u.username}</b> · password <b>${u.password}</b>. Add it to your Home Screen to use it like an app.</div>
-  </div></div>`;
-  MailApp.sendEmail({ to: to, subject: 'مرحبًا بك في Qualities — بيانات الدخول', htmlBody: html, name: 'Qualities · GPIS' });
+function mail_(u, people, to, tag) {
+  const first = String(u.name).split(' ')[0], byId = {}; people.forEach(p => byId[p.id] = p);
+  const team = TEAMS[u.team] || '', sup = byId[u.sup] ? byId[u.sup].name : '';
+  const C = { g: '#126B2E', o: '#F39523', ink: '#17251C', mute: '#6B786F', line: '#E9E1D2', bg: '#F7F4EC' };
+  const btn = (txt) => `<a href="${APP_URL}" style="display:inline-block;background:${C.o};color:#fff;text-decoration:none;font-weight:bold;padding:12px 28px;border-radius:999px">${txt}</a>`;
+  const li = (items) => items.map(x => `<tr><td style="vertical-align:top;color:${C.g};font-weight:bold;padding:4px 0 4px 10px">✓</td><td style="padding:4px 0">${x}</td></tr>`).join('');
+  const R = {
+    student: { subject: `${first}، رحلتك في مشروع الصفات والسعادة تبدأ الآن 🌱`,
+      hello: `أهلًا ${first}، أنت الآن عضو في فريق <b>${team}</b>${sup ? ' مع المشرف/ة <b>' + sup + '</b>' : ''}.`,
+      what: ['محطات قصيرة ممتعة — كل محطة فيها مهام وموعد تسليم', 'القرآن بصوت الشيخ الحصري، والكلمة تُضاء مع التلاوة، ثم تسمّع بصوتك', 'التحديات الشهرية: لوّن دائرة كل عبادة تؤديها'],
+      first: 'ادخل، شاهد الجولة التعريفية القصيرة، ثم ابدأ المحطة الأولى «لماذا هذا المشروع؟».',
+      note: 'لرفع صورك وفيديوهاتك استخدم حسابك المدرسي على جوجل.' },
+    sup: { subject: `أ/ ${first}، مساحتك كمشرف في Qualities جاهزة`,
+      hello: `أهلًا أ/ ${first}، أنت مشرف/ة فريق <b>${team}</b>. طلابك: ${people.filter(p => p.sup === u.id).map(p => String(p.name).split(' ').slice(0, 2).join(' ')).join('، ')}.`,
+      what: ['صندوق التسليمات: كل محطة يسلّمها طالب تصلك، والمتأخر عليه علامة', 'تقييم سريع بمعايير مؤشرات الأداء، مع درجة مقترحة', 'لوحتك: الدرجات، الاستماع والتسميع، التحديات، والتقييم الذاتي لكل طالب'],
+      first: 'ادخل وافتح «بانتظار التقييم» — ستجد هناك أول تسليمات طلابك.',
+      note: 'تمت مشاركة مجلدات طلابك معك على درايف المدرسة، فترى كل ما يرفعونه أولًا بأول.' },
+    principal: { subject: `${first}، لوحة متابعة مشروع الصفات والسعادة`,
+      hello: `أهلًا ${first}، أُعدّت لكم لوحة إدارة المشروع لمتابعة المشروع لحظة بلحظة.`,
+      what: ['نسب المشاركة والإنجاز والالتزام بالتحديات', 'تقدّم كل فريق، والسعادة قبل وبعد', 'سجل الدرجات، لوحة الشرف، وأعمال الطلاب المميزة'],
+      first: 'ادخل لترى اللوحة مباشرة — لا يلزمكم أي إجراء.', note: '' },
+    owner: { subject: `${first}، لوحة التحكم في Qualities جاهزة`,
+      hello: `أهلًا ${first}، أنتِ مسؤولة المشروع والمشرفة العامة — كل شيء بين يديكِ.`,
+      what: ['المحطات والمهام والمواعيد، والآيات، ومعايير التقييم، والتحديات والمكتبة', 'الحسابات وكلمات المرور وطلبات استعادتها', '«عرض كـ»: افتحي التطبيق كما يراه أي طالب أو مشرف'],
+      first: 'ابدئي بتحديد مواعيد المحطات من تبويب «المحطات».', note: '' }
+  }[u.role];
+  const html = `<div dir="rtl" style="background:${C.bg};padding:24px 12px;font-family:Tahoma,Arial,sans-serif;color:${C.ink}">
+  <div style="max-width:520px;margin:auto;background:#fff;border-radius:20px;overflow:hidden;border:1px solid ${C.line}">
+   <div style="background:${C.g};color:#fff;padding:22px 24px"><div style="font-size:24px;font-weight:bold">Qualities</div><div style="opacity:.85;font-size:14px">مشروع الصفات والسعادة · مدارس الأرض المخضرة الدولية</div></div>
+   <div style="padding:22px 24px;font-size:15px;line-height:1.8">
+    <p style="margin:0 0 14px">${R.hello}</p>
+    <table cellpadding="0" cellspacing="0" style="width:100%;background:${C.bg};border-radius:14px;padding:14px 16px;margin:0 0 16px">
+     <tr><td style="color:${C.mute};padding:3px 0">اسم المستخدم</td><td dir="ltr" style="text-align:left;font-weight:bold">${u.username}</td></tr>
+     <tr><td style="color:${C.mute};padding:3px 0">كلمة المرور</td><td dir="ltr" style="text-align:left;font-weight:bold">${u.password}</td></tr></table>
+    <div style="text-align:center;margin:0 0 18px">${btn('افتح التطبيق')}</div>
+    <table cellpadding="0" cellspacing="0" style="width:100%;margin:0 0 14px">${li(R.what)}</table>
+    <p style="margin:0 0 10px"><b>خطوتك الأولى:</b> ${R.first}</p>
+    <p style="margin:0 0 10px;font-size:14px;color:${C.mute}"><b style="color:${C.ink}">ثبّته على هاتفك:</b> آيفون — Safari ← زر المشاركة ← «إضافة إلى الشاشة الرئيسية». أندرويد — Chrome ← ⋮ ← «تثبيت التطبيق».</p>
+    ${R.note ? `<p style="margin:0 0 10px;font-size:14px;color:${C.mute}">${R.note}</p>` : ''}
+    <p style="margin:14px 0 0;font-size:13px;color:${C.mute}">يمكنك تغيير كلمة المرور من زر 🔒 بعد الدخول. نسيتها؟ اضغط «نسيت كلمة المرور؟» في صفحة الدخول.</p>
+   </div></div>
+  <p dir="ltr" style="text-align:center;font-size:12px;color:${C.mute};margin:12px">Qualities · GPIS — sign in at ${APP_URL.replace('https://', '')} with the username and password above.</p></div>`;
+  MailApp.sendEmail({ to: to, subject: tag + R.subject, htmlBody: html, name: 'Qualities · GPIS' });
 }
 
 const PAGE = `<!DOCTYPE html><html lang="ar" dir="rtl"><head><base target="_top"><meta charset="utf-8"><style>
