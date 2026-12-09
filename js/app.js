@@ -8,6 +8,7 @@ const tx = (ar, en) => AR() ? ar : en;
 const pct = (n) => N(n) + (AR() ? '٪' : '%');
 const root = $('#app');
 Object.assign(Q.STR, {
+  library: ['المصادر', 'Resources'],
   asPrin: ['إدارة المشروع', 'Project management'], dash: ['لوحة إدارة المشروع', 'Project management dashboard'],
   grades: ['الدرجات', 'Grades'], gradeOf: ['الدرجة', 'Grade'], total: ['المجموع', 'Total'], challenges: ['التحديات', 'Challenges'],
   honor: ['لوحة الشرف', 'Leaderboard'], topGrades: ['الأعلى درجات', 'Top grades'], topReaders: ['القرّاء', 'Top reciters'],
@@ -25,7 +26,7 @@ function baseDb() {
     ayat: { shared: ['2:195', '3:76'], experts: ['2:195', '3:134'], ambassadors: ['2:195', '16:128'], action: ['2:195', '3:133-134'] },
     criteria: structuredClone(Q.CRITERIA), challenges: structuredClone(Q.CHALLENGES), saRounds: structuredClone(Q.SA_ROUNDS),
     library: structuredClone(Q.LIBRARY), settings: {}, listens: {}, recites: {}, reps: {}, ch: {}, mirrors: {}, review: {}, toured: {}, notified: {} };
-  if (LIVE) { db.content.forEach(c => { c.opens = ''; c.due = ''; }); db.saRounds[0].date = iso(Q.TODAY); } // real launch: the project lead sets the dates
+  if (LIVE) { db.content.forEach(c => { c.opens = ''; c.due = ''; }); db.saRounds[0].date = iso(Q.TODAY); db.ayat.shared = []; } // real launch: the project leader sets the dates
   return db;
 }
 function seed() {
@@ -58,9 +59,11 @@ let previewNote = 0;
 const save = () => { if (session?.viewAs) { if (Date.now() - previewNote > 4000) { previewNote = Date.now(); toast(tx('وضع المعاينة — لا يُحفظ أي تغيير', 'Preview mode — nothing is saved')); } return; } if (LIVE) Q.live.sync(db); else try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} };
 const log = (what) => { db.audit.unshift({ at: new Date().toISOString().slice(0, 16).replace('T', ' '), who: me()?.name || '—', what }); if (LIVE) Q.api.log(what); else save(); };
 let liveReady = false;
+const applyVirtues = () => { Object.entries(db.stuVirtue || {}).forEach(([sid, v]) => { const s = db.students.find(x => x.id === sid); if (s && v) s.virtue = v; }); };
+if (!LIVE) applyVirtues();
 async function liveLoad() {
   const out = await Q.live.load(baseDb()); if (!out) return false;
-  db = out.db; db.staff = out.staff; const st = out.staff[out.me.id]; if (st?.role === 'principal') Q.PRINCIPAL = st; if (st?.role === 'owner') Q.OWNER = st;
+  db = out.db; db.staff = out.staff; applyVirtues(); const st = out.staff[out.me.id]; if (st?.role === 'principal') Q.PRINCIPAL = st; if (st?.role === 'owner') Q.OWNER = st;
   liveReady = true; return true;
 }
 
@@ -117,7 +120,7 @@ function confetti() {
 function setLang(l) { Q.lang = l; document.documentElement.lang = l; document.documentElement.dir = l === 'ar' ? 'rtl' : 'ltr'; try { localStorage.setItem('q_lang', l); } catch {} render(); }
 const chev = (w = 16) => I('chev', `width=${w} style="transform:scaleX(var(--flip,1))"`);
 const backI = (w = 16) => I('back', `width=${w} style="transform:scaleX(var(--flip,1))"`);
-const roleName = (r) => ({ student: tx('طالب', 'Student'), sup: tx('مشرف', 'Supervisor'), principal: tx('إدارة المشروع', 'Management'), owner: tx('مسؤول المشروع', 'Project lead') }[r] || r);
+const roleName = (r) => ({ student: tx('طالب', 'Student'), sup: tx('مشرف', 'Supervisor'), principal: tx('إدارة المشروع', 'Management'), owner: tx('قائد المشروع', 'Project leader') }[r] || r);
 /* Owner only: open the app exactly as one specific person sees it (read-only preview) */
 let ownerSession = null;
 function viewAsPicker() {
@@ -149,7 +152,7 @@ async function exitViewAs() {
   location.hash = 'admin'; render(); scrollTo(0, 0);
 }
 const topbar = (extra = '') => `${session?.viewAs ? `<div class="viewbar">${I('eye', 'width=16')} <span class="grow">${tx('معاينة كـ', 'Viewing as')} <b>${esc(me()?.name || '')}</b> · ${esc(roleName(session.role))} · ${tx('للعرض فقط', 'read-only')}</span><button data-exitview>${tx('إنهاء المعاينة', 'Exit preview')}</button></div>` : ''}<header class="top"><img class="seal" src="icons/gpis-logo.png" alt="GPIS"><div class="grow"><div class="t1">${t('appName')}</div><div class="t2">${t('appSub')}</div></div>
-  ${extra}${session?.role === 'student' ? `<button class="iconbtn" data-howto aria-label="${t('howTo')}">${I('help')}</button>` : ''}${session && ['student', 'sup'].includes(session.role) ? `<button class="iconbtn" data-account aria-label="${t('account')}">${I('lock')}</button>` : ''}<button class="langbtn" data-lang>${t('lang')}</button><button class="iconbtn" data-logout aria-label="${t('logout')}">${I('logout')}</button></header>`;
+  ${extra}${session ? `<button class="iconbtn" data-howto aria-label="${t('howTo')}">${I('help')}</button>` : ''}${session && ['student', 'sup'].includes(session.role) ? `<button class="iconbtn" data-account aria-label="${t('account')}">${I('lock')}</button>` : ''}<button class="langbtn" data-lang>${t('lang')}</button><button class="iconbtn" data-logout aria-label="${t('logout')}">${I('logout')}</button></header>`;
 const tabsBar = (list, on, attr) => `<div class="tabs">${list.map(([k, label, ic]) => `<button data-${attr}="${k}" class="${k === on ? 'on' : ''}">${ic ? I(ic) + ' ' : ''}${label}</button>`).join('')}</div>`;
 /* tiny IndexedDB store for videos uploaded in demo mode */
 Q.idb = { db: null, open() { return this.db ||= new Promise((res, rej) => { const r = indexedDB.open('qualities', 1); r.onupgradeneeded = () => r.result.createObjectStore('blobs'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
@@ -192,16 +195,16 @@ function login(s, keep) { session = s; try { localStorage.removeItem('q_session'
   location.hash = { student: 'home', sup: 'review', principal: 'dash', owner: 'admin' }[s.role]; render(); }
 function forgot() {
   const live = !!window.QCONFIG?.SUPABASE_URL;
-  if (live) return sheet(`<div class="stack"><h2>${t('trouble')}</h2><p class="small muted">${tx('اكتب بريدك المدرسي، وسيصل طلبك فورًا إلى مسؤول المشروع ليعطيك كلمة مرور جديدة.', 'Type your school email; your request goes straight to the project lead, who will give you a new password.')}</p>
+  if (live) return sheet(`<div class="stack"><h2>${t('trouble')}</h2><p class="small muted">${tx('اكتب بريدك المدرسي، وسيصل طلبك فورًا إلى قائد المشروع ليعطيك كلمة مرور جديدة.', 'Type your school email; your request goes straight to the project leader, who will give you a new password.')}</p>
     <label class="field"><span>${tx('البريد المدرسي', 'School email')}</span><input class="input" id="fe" type="email" autocomplete="email" style="direction:ltr"></label>
     <button class="btn block" data-send>${tx('أرسل الطلب', 'Send request')}</button><p class="small" id="fm"></p></div>`, s => {
-    $('[data-send]', s).onclick = async () => { const e = $('#fe', s).value.trim(); if (!e) return; try { await Q.api.forgot(e); $('#fm', s).textContent = tx('وصل طلبك ✓ — ستصلك كلمة المرور الجديدة من مسؤول المشروع.', 'Request sent ✓ — the project lead will give you a new password.'); } catch { $('#fm', s).textContent = tx('تعذّر الإرسال — حاول مرة أخرى.', 'Could not send — try again.'); } }; });
+    $('[data-send]', s).onclick = async () => { const e = $('#fe', s).value.trim(); if (!e) return; try { await Q.api.forgot(e); $('#fm', s).textContent = tx('وصل طلبك ✓ — ستصلك كلمة المرور الجديدة من قائد المشروع.', 'Request sent ✓ — the project leader will give you a new password.'); } catch { $('#fm', s).textContent = tx('تعذّر الإرسال — حاول مرة أخرى.', 'Could not send — try again.'); } }; });
   sheet(`<div class="stack"><h2>${t('trouble')}</h2><p class="small muted">${tx('اكتب بريدك الإلكتروني المسجّل وسنرسل لك رابطًا لتعيين كلمة مرور جديدة.', 'Enter your registered email and we will send you a link to set a new password.')}</p>
     <label class="field"><span>${tx('البريد الإلكتروني', 'Email')}</span><input class="input" id="fe" type="email" autocomplete="email" style="direction:ltr"></label>
     <button class="btn block" data-send>${tx('أرسل رابط الاستعادة', 'Send reset link')}</button><p class="small" id="fm"></p></div>`, s => {
     $('[data-send]', s).onclick = async () => { const e = $('#fe', s).value.trim(); if (!/.+@.+\..+/.test(e)) return toast(tx('اكتب بريدًا صحيحًا', 'Enter a valid email'));
       if (live && Q.api?.resetPassword) { await Q.api.resetPassword(e); $('#fm', s).textContent = tx('إن كان البريد مسجّلًا فستصلك رسالة خلال دقائق.', 'If that email is registered, a message is on its way.'); }
-      else $('#fm', s).innerHTML = `<span class="chip o">${tx('وضع العرض', 'Demo mode')}</span> ${tx('إرسال البريد يعمل بعد ربط قاعدة البيانات وحسابات الطلاب. الآن: كلّم مسؤول المشروع ليعيد ضبطها فورًا.', 'Email reset turns on once the database and real accounts are connected. For now, the project lead can reset it instantly.')}`; };
+      else $('#fm', s).innerHTML = `<span class="chip o">${tx('وضع العرض', 'Demo mode')}</span> ${tx('إرسال البريد يعمل بعد ربط قاعدة البيانات وحسابات الطلاب. الآن: كلّم قائد المشروع ليعيد ضبطها فورًا.', 'Email reset turns on once the database and real accounts are connected. For now, the project leader can reset it instantly.')}`; };
   });
 }
 function account() {
@@ -211,7 +214,7 @@ function account() {
     <label class="field"><span>${tx('كلمة المرور الجديدة (٦ أحرف على الأقل)', 'New password (6+ characters)')}</span><input class="input" id="p1" type="password" autocomplete="new-password"></label>
     <label class="field"><span>${tx('أعد كتابة كلمة المرور الجديدة', 'Repeat new password')}</span><input class="input" id="p2" type="password" autocomplete="new-password"></label>
     <button class="btn block" data-ch>${tx('غيّر كلمة المرور', 'Change password')}</button>
-    <p class="tiny muted">${tx('ملاحظة: مسؤول المشروع يستطيع رؤية كلمة المرور وإعادة ضبطها إن نسيتها.', 'Note: the project lead can see and reset your password if you forget it.')}</p></div>`, s => {
+    <p class="tiny muted">${tx('ملاحظة: قائد المشروع يستطيع رؤية كلمة المرور وإعادة ضبطها إن نسيتها.', 'Note: the project leader can see and reset your password if you forget it.')}</p></div>`, s => {
     $('[data-ch]', s).onclick = async () => { const [a, b, c] = ['#p0', '#p1', '#p2'].map(q => $(q, s).value);
       if (LIVE) { if (b.length < 6) return toast(tx('٦ أحرف على الأقل', 'At least 6 characters')); if (b !== c) return toast(tx('كلمتا المرور غير متطابقتين', 'Passwords do not match'));
         const ok = await Q.api.password(a, b).catch(() => false); if (!ok) return toast(tx('كلمة المرور الحالية غير صحيحة', 'Current password is wrong'));
@@ -223,7 +226,7 @@ function account() {
 }
 
 /* ---------------- student ---------------- */
-const tabs = [['home', 'home'], ['journey', 'map'], ['challenges', 'flame'], ['quran', 'book'], ['portfolio', 'folder'], ['team', 'users']];
+const tabs = [['home', 'home'], ['journey', 'map'], ['challenges', 'flame'], ['quran', 'book'], ['library', 'search'], ['portfolio', 'folder'], ['team', 'users']];
 const tabbar = (on) => `<nav class="tabbar" aria-label="main"><div class="in"><div class="brand"><img src="icons/icon-192.png" alt=""><b>${t('appName')}</b></div>${tabs.map(([k, ic]) => `<a class="tab ${on === k ? 'on' : ''}" href="#${k}">${I(ic)}<span>${t(k)}</span>${on === k ? '<i class="dot"></i>' : ''}</a>`).join('')}</div></nav>`;
 const stuShell = (inner, on) => { root.className = 'app stu'; root.innerHTML = `${topbar()}${inner}${tabbar(on)}`; };
 function currentStation(stu) { return myStations(stu).find(s => ['open', 'draft', 'back'].includes(status(stu, s))); }
@@ -273,7 +276,8 @@ async function notify(title, body, url) {
     const reg = await navigator.serviceWorker?.getRegistration(); const o = { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: { url }, lang: 'ar', dir: 'rtl', tag: url };
     if (reg) await reg.showNotification(title, o); else new Notification(title, o); return true; } catch { return false; } }
 /* ---------- daily Quran review: spaced repetition + a daily reminder ---------- */
-const myVerses = (stu) => [...new Set([virtue(stu.virtue).ayah, ...Q.expandAyat(db.ayat[stu.team] || []), ...Q.expandAyat(db.ayat.shared)])];
+const stuVerses = (stu) => { const own = Q.expandAyat(db.stuAyat?.[stu.id] || []); return own.length ? own : [virtue(stu.virtue).ayah]; };
+const myVerses = (stu) => [...new Set([...stuVerses(stu), ...Q.expandAyat(db.ayat.shared || [])])];
 const revOf = (sid) => (db.review ||= {})[sid] ||= { time: '19:00', box: {}, next: {}, days: {} };
 const addDays = (d, n) => { const x = new Date(d + 'T12:00'); x.setDate(x.getDate() + n); return iso(x); };
 function dueVerses(stu) { const r = revOf(stu.id), d = iso(Q.TODAY); return myVerses(stu).filter(k => (r.next[k] || d) <= d); }
@@ -309,7 +313,7 @@ const TOUR = [
   ['.revcard', 'مراجعة القرآن اليومية', 'Daily Quran review', 'كل يوم نذكّرك بالآيات التي حان وقت مراجعتها، حتى يثبت الحفظ.', 'Every day we remind you of the verses due for review, so they stick.'],
   ['@challenges', 'التحديات الشهرية', 'Monthly challenges', 'كل يوم لوّن دائرة كل عبادة أديتها، ولكل أسبوع تحدٍّ جديد.', 'Each day colour a circle for every worship you did; a new challenge every week.'],
   ['@mood', 'كيف قلبك اليوم؟', 'How is your heart today?', 'اختر وجهًا يعبّر عن شعورك — يراه مشرفك ليطمئن عليك.', 'Pick the face that matches how you feel — your supervisor sees it.'],
-  ['.libcard', 'مكتبة المصادر', 'Resource library', 'كل ما تحتاجه لبحثك: كتيّبات المشروع، كيف توثّق مصادرك، ومواقع موثوقة.', 'Everything for your research: booklets, how to cite, trusted websites.'],
+  ['.tab[href="#library"]', 'المصادر', 'Resources', 'كل ما تحتاجه لبحثك: كتيّبات المشروع، كيف توثّق مصادرك، ومواقع موثوقة.', 'Everything for your research: booklets, how to cite, trusted websites.'],
   ['.flips', 'أركان السعادة OMAR FLOW', 'The OMAR FLOW pillars', 'اضغط أي بطاقة لتقلبها وتعرف معناها.', 'Tap any card to flip it and learn what it means.'],
   ['.tab[href="#journey"]', 'رحلتي', 'My journey', 'كل المحطات بالترتيب. كل محطة فيها عدة مهام، والتقييم الذاتي يظهر على الطريق.', 'All stations in order; each has several tasks. Self-assessments appear on the road.'],
   ['.tab[href="#quran"]', 'القرآن', 'Quran', 'استمع للشيخ الحصري والكلمة تُلوَّن أثناء التلاوة، ثم احفظ وسمّع بصوتك.', 'Listen to Al-Husary as each word lights up, then memorize and recite aloud.'],
@@ -454,7 +458,7 @@ function renderStep(step, box, ans, stu, s, k) {
         : step.videoId ? `<div class="video" style="padding:0;overflow:hidden;background:#000"><video controls playsinline preload="metadata" style="width:100%;height:100%" data-vid></video></div>`
         : yid ? `<div class="video" style="padding:0;overflow:hidden"><iframe src="https://www.youtube-nocookie.com/embed/${yid}?rel=0&modestbranding=1&playsinline=1" title="video" allow="accelerometer; encrypted-media; picture-in-picture" allowfullscreen style="width:100%;height:100%;border:0"></iframe></div>`
         : `<div class="video"><div class="stack">${I('play', 'width=46 height=46 style="margin:auto"')}<p>${t('videoNote')}</p></div></div>`}<button class="btn ghost block" data-w>${ans[k] ? I('check') + ' ' : ''}${t('watched')}</button>`;
-      if (step.videoId) Q.idb.get('vid_' + step.videoId).then(b => { const v = $('[data-vid]', box); if (b && v) v.src = URL.createObjectURL(b); else if (v) v.parentElement.innerHTML = `<p style="color:#fff;padding:20px">${tx('الفيديو محفوظ على جهاز المسؤول فقط في وضع العرض.', 'In demo mode this video is stored only on the lead’s device.')}</p>`; });
+      if (step.videoId) Q.idb.get('vid_' + step.videoId).then(b => { const v = $('[data-vid]', box); if (b && v) v.src = URL.createObjectURL(b); else if (v) v.parentElement.innerHTML = `<p style="color:#fff;padding:20px">${tx('الفيديو محفوظ على جهاز قائد المشروع فقط في وضع العرض.', 'In demo mode this video is stored only on the lead’s device.')}</p>`; });
       $('[data-w]', box).onclick = () => { ans[k] = true; upd(); again(); }; break; }
     case 'quiz': box.innerHTML = `${head(L(step))}<p class="tiny muted">${tx('إجابتك الأولى هي التي تُحسب — فكّر قبل أن تختار.', 'Your first answer counts — think before you tap.')}</p>${step.opts.map((o, j) => `<button class="opt ${ans[k] != null ? (j === step.ok ? 'ok' : j === ans[k] ? 'no' : '') : ''}" data-j="${j}">${esc(opt(o))}</button>`).join('')}
       ${ans[k] != null ? `<div class="explain"><b>${ans[k] === step.ok ? t('correct') : t('notQuite')}</b> ${esc(L(step, 'why'))}</div>` : ''}`;
@@ -507,7 +511,7 @@ function bindDrop(box, stu, stId, after) {
 /* ---------- Quran studio ---------- */
 let player = null, recog = null;
 function viewQuran(pre) {
-  const stu = me(); const keys = [...new Set([...(pre ? [pre] : []), virtue(stu.virtue).ayah, ...Q.expandAyat(db.ayat[stu.team] || []), ...Q.expandAyat(db.ayat.shared)])];
+  const stu = me(); const keys = [...new Set([...(pre ? [pre] : []), ...myVerses(stu)])];
   let mode = pre ? 'mem' : 'listen', sel = 0, level = 0, opts = { speed: 1, repeat: 1, gap: false, teacher: false }, verses = [], showText = false;
   db.listens[stu.id] ||= {}; db.recites[stu.id] ||= {}; db.reps[stu.id] ||= {};
   player?.pause(); recog?.stop(); recog = null;
@@ -613,7 +617,7 @@ function viewLibrary() {
   const L2 = db.library || Q.LIBRARY;
   stuShell(`<main class="stack-lg dgrid"><section class="card hero stack span2"><span class="badge" style="background:#ffffff22;color:#fff">${I('search')}</span><h1>${tx('مكتبة المصادر', 'Resource library')}</h1><p class="muted">${tx('كل ما تحتاجه لبحثك في مكان واحد. تأكد دائمًا من صحة الحديث قبل أن تكتبه، واكتب مصدر كل معلومة.', 'Everything for your research in one place. Always check a hadith before you write it, and cite every source.')}</p></section>
   ${L2.map(c => `<section class="card stack"><h3>${I(c.icon, 'width=18 style="vertical-align:-3px;color:var(--o2)"')} ${esc(AR() ? c.ar : c.en || c.ar)}</h3><div class="list">${c.items.map((x, j) => `<button data-li="${c.id}|${j}"><span class="badge">${I(libIcon[x.type] || 'file')}</span><span class="grow"><b class="small" style="display:block">${esc(x.t)}</b><span class="tiny muted">${esc(x.d || '')}</span></span>${x.type === 'web' ? I('share', 'width=16') : chev(16)}</button>`).join('')}</div></section>`).join('')}
-  <section class="card stack span2"><h3>${I('sparkle', 'width=18 style="vertical-align:-3px;color:var(--o2)"')} ${tx('معاني الصفات السبع', 'The seven virtues')}</h3>${Q.VIRTUES.map(v => `<details class="card flat"><summary>${esc(v.ar)} — ${esc(v.people)}</summary><p class="small"><b>${tx('لغةً', 'Literally')}:</b> ${esc(v.lugha)}</p><p class="small"><b>${tx('اصطلاحًا', 'Meaning')}:</b> ${esc(v.istilah)}</p><p class="tiny muted">${tx('آيات الحب', 'Love verses')}: ${v.love.map(a => `<a class="link" href="#quran-${a.replace(':', '-')}">${esc(Q.rangeLabel(a))}</a>`).join(' · ')}</p></details>`).join('')}</section></main>`, 'portfolio');
+  <section class="card stack span2"><h3>${I('sparkle', 'width=18 style="vertical-align:-3px;color:var(--o2)"')} ${tx('معاني الصفات السبع', 'The seven virtues')}</h3>${Q.VIRTUES.map(v => `<details class="card flat"><summary>${esc(v.ar)} — ${esc(v.people)}</summary><p class="small"><b>${tx('لغةً', 'Literally')}:</b> ${esc(v.lugha)}</p><p class="small"><b>${tx('اصطلاحًا', 'Meaning')}:</b> ${esc(v.istilah)}</p><p class="tiny muted">${tx('آيات الحب', 'Love verses')}: ${v.love.map(a => `<a class="link" href="#quran-${a.replace(':', '-')}">${esc(Q.rangeLabel(a))}</a>`).join(' · ')}</p></details>`).join('')}</section></main>`, 'library');
   $$('[data-li]').forEach(b => b.onclick = () => { const [cid, j] = b.dataset.li.split('|'), x = L2.find(c => c.id === cid).items[+j];
     if (x.type === 'web' || !x.drive) return open(x.url, '_blank', 'noopener');
     sheet(`<div class="stack"><div class="row between"><h3>${esc(x.t)}</h3><button class="iconbtn" data-close>${I('x')}</button></div><div style="position:relative;width:100%;aspect-ratio:${x.type === 'video' ? '16/9' : '3/4'};max-height:72dvh;border-radius:14px;overflow:hidden;background:#eee"><iframe src="${driveUrl(x.drive, true)}" allow="autoplay" allowfullscreen style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe></div>
@@ -657,13 +661,45 @@ function viewTeam() {
 }
 
 /* ---------------- help & install ---------------- */
-function howTo() {
-  const faq = AR() ? [['كيف أدخل؟', 'اكتب اسم المستخدم وكلمة المرور اللذين أعطاك إياهما مشرفك، ويمكنك تغيير كلمة المرور من زر القفل أعلى الشاشة.'], ['كيف أحل محطة؟', 'من «رحلتي» اضغط المحطة المفتوحة. كل محطة فيها عدة مهام، كل مهمة في صفحة، وكل ما تكتبه يُحفظ تلقائيًا. في النهاية اضغط «سلّم للمشرف».'],
-    ['كيف أحفظ الآيات؟', 'من «القرآن»: استمع للحصري والكلمة تُلوَّن أثناء التلاوة، ثم «احفظ» لإخفاء الكلمات تدريجيًا مع عدّاد التكرار، ثم «سمّع» واضغط الميكروفون ثم «إيقاف».'],
-    ['التسميع لا يسمعني على الآيفون', 'تأكد أن «الإملاء» مفعّل: الإعدادات ← عام ← لوحة المفاتيح ← تفعيل الإملاء، واسمح لـ Safari بالميكروفون.'], ['ما هي التحديات الشهرية؟', 'كل يوم تلوّن دائرة كل عبادة أديتها، ولكل أسبوع تحدٍّ خاص، وفي آخر الشهر تحصد دوائرك وتحصل على شهادة البطل.'], ['نسيت كلمة المرور', 'اضغط «نسيت كلمة المرور؟» أو كلّم مسؤول المشروع ليعيد ضبطها فورًا.']]
-    : [['How do I sign in?', 'Use the username and password from your supervisor; change it later from the lock button.'], ['How do I do a station?', 'Open Journey and tap the open station. Each station has several tasks, one per screen, saved automatically.'],
-    ['How do I memorize verses?', 'In Quran: listen (the word being recited lights up), then Memorize with the counter, then Recite: tap the mic, recite, tap Stop.'], ['Recite does not hear me on iPhone', 'Turn on Dictation: Settings → General → Keyboard → Enable Dictation, and allow Safari to use the microphone.'], ['What are monthly challenges?', 'Colour a circle for each worship you do each day; every week has its own challenge; at month end you earn a certificate.'], ['I forgot my password', 'Tap “Forgot your password?” or ask the project lead for an instant reset.']];
-  sheet(`<div class="stack"><h2>${t('howTo')}</h2>${faq.map(([q, a]) => `<details class="card flat"><summary>${q}</summary><p class="small muted">${a}</p></details>`).join('')}${session?.role === 'student' ? `<button class="btn ghost block" data-tour>${I('sparkle')} ${tx('أعد الجولة التعريفية', 'Replay the welcome tour')}</button>` : ''}<button class="btn o block" data-ins>${I('phone')} ${t('install')}</button></div>`, s => { $('[data-ins]', s).onclick = () => { s.remove(); install(); }; $('[data-tour]', s) && ($('[data-tour]', s).onclick = () => { s.remove(); if (location.hash !== '#home') { location.hash = 'home'; setTimeout(() => tour(me(), true), 500); } else tour(me(), true); }); });
+const HELP = {
+  student: [['كيف أدخل؟', 'باسم المستخدم (أو بريدك المدرسي) وكلمة المرور التي وصلتك. غيّر كلمة المرور من زر القفل 🔒 أعلى الشاشة.'],
+    ['كيف أحل محطة؟', 'من «رحلتي» افتح المحطة المتاحة. كل محطة فيها عدة مهام، كل مهمة في صفحة، وكل ما تكتبه يُحفظ تلقائيًا. الإجابة المكتوبة لا تقل عن ٥٠ كلمة. في النهاية اضغط «سلّم للمشرف».'],
+    ['ماذا لو تأخرت؟', 'لكل محطة موعد تسليم يظهر تحتها، ونذكّرك قبله بيومين وفي يومه. إن سلّمت بعده يُكتب للمشرف «متأخر».'],
+    ['التقييم الذاتي (المرآة)', 'تقيّم نفسك في صفتك ٣ مرات: في بداية المشروع، وفي منتصف الرحلة، وفي نهايتها — لترى كيف تغيّرت. يظهر لك زر في الرئيسية حين يحين موعده.'],
+    ['كيف أحفظ الآيات؟', 'من «القرآن»: استمع للحصري والكلمة تُضاء أثناء التلاوة، ثم «احفظ» مع عدّاد التكرار، ثم «سمّع» بالميكروفون. ونذكّرك كل يوم بمراجعة آياتك.'],
+    ['التسميع لا يسمعني على الآيفون', 'فعّل «الإملاء»: الإعدادات ← عام ← لوحة المفاتيح ← تفعيل الإملاء، واسمح لـ Safari بالميكروفون.'],
+    ['التحديات الشهرية', 'كل يوم لوّن دائرة كل عبادة أديتها، ولكل أسبوع تحدٍّ جديد، وفي آخر الشهر حصادك وشهادة البطل.'],
+    ['كيف أرفع أعمالي؟', 'من مهمة الرفع أو «أعمالي» تُفتح صفحة جوجل — ادخل بحسابك المدرسي واختر الملفات، فتُحفظ في مجلدك ويراها مشرفك.'],
+    ['أين المصادر؟', 'من تبويب «المصادر»: كتيّبات المشروع، كيف توثّق مصادرك، ومواقع موثوقة للقرآن والحديث.'],
+    ['نسيت كلمة المرور', 'اضغط «نسيت كلمة المرور؟» في صفحة الدخول، فيصل طلبك لقائد المشروع.']],
+  sup: [['ماذا أرى؟', 'طلاب مجموعتك فقط: تسليماتهم، درجاتهم، القرآن، التحديات والتقييم الذاتي.'],
+    ['كيف أقيّم محطة؟', 'من «بانتظار التقييم» افتح التسليم، اقرأ الإجابات، أعطِ كل معيار من ١ إلى ٤ (المعايير من مؤشرات أداء الفريق)، تظهر درجة مقترحة، اكتب ملاحظة ثم «اعتمد» أو «أعِد للتعديل».'],
+    ['التسليم المتأخر', 'أي تسليم بعد موعده عليه علامة حمراء «متأخر X يوم» في الصندوق وصفحة التقييم.'],
+    ['لوحتي', 'نظرة على كل طالب: المحطات، الدرجات، الاستماع والتسميع، المراجعة اليومية، التحديات، والتقييم الذاتي. اضغط اسم الطالب لترى ملفه كاملًا.'],
+    ['التقييم الذاتي', 'يقيّم كل طالب نفسه ٣ مرات (البداية والمنتصف والنهاية)، وترى المقارنة بينها في تبويب «التقييم الذاتي».'],
+    ['ملفات الطلاب', 'مجلدات طلابك مشاركة معك على درايف المدرسة، وفيها كل ما يرفعونه.'],
+    ['كلمة المرور', 'غيّرها من زر القفل 🔒. نسيتها؟ «نسيت كلمة المرور؟» في صفحة الدخول.']],
+  principal: [['ماذا أرى؟', 'لوحة المشروع كاملة: المشاركة، الإنجاز، التحديات، القرآن، تقدّم كل فريق، والسعادة قبل وبعد.'],
+    ['الدرجات ولوحة الشرف', 'من التبويبات أعلى اللوحة: سجل الدرجات لكل الطلاب، ولوحة الشرف لكل فريق.'],
+    ['هل أحتاج لفعل شيء؟', 'لا — اللوحة للمتابعة فقط، وتتحدّث تلقائيًا كلما عمل الطلاب والمشرفون.']],
+  owner: [['المحطات والمواعيد', 'من «المحطات»: حدّد موعد فتح وتسليم كل محطة، اسحب ⠿ للترتيب، وعدّل المهام. لكل مهمة يمكن وضع موعد خاص.'],
+    ['فيديو وأسئلة في محطة', 'في تعديل المحطة أضف مهمة «فيديو» والصق رابط يوتيوب أو رابط ملف من درايف (مجلد ٠٢)، ثم أضف بعدها مهام «اختيار من متعدد» أو «سؤال مفتوح» — تظهر للطالب بعد الفيديو مباشرة.'],
+    ['آيات كل طالب', 'من «الآيات»: اختر صفة كل طالب وآياته الخاصة، وآيات مشتركة للجميع إن أردت.'],
+    ['معايير التقييم', 'مؤشرات الأداء لكل مسار تصبح معايير يقيّم بها المشرفون.'],
+    ['التحديات والتقييم الذاتي', 'أضف تحدي كل شهر، وحدّد مواعيد التقييم الذاتي الثلاثة (البداية، المنتصف، النهاية).'],
+    ['الحسابات وكلمات المرور', 'من «الطلاب» و«المشرفون»: أضف أشخاصًا، اعرض كلمة المرور أو أنشئ جديدة، وتظهر طلبات «نسيت كلمة المرور» أعلى الصفحة.'],
+    ['عرض كـ 👁', 'افتح التطبيق كما يراه أي طالب أو مشرف أو إدارة — للعرض فقط.'],
+    ['المصادر والجولة', 'عدّل مكتبة المصادر وفيديو الجولة التعريفية من تبويبيهما.']]
+};
+function howTo(forRole) {
+  const role = forRole || session?.role || 'student', roles = [['student', tx('طالب', 'Student')], ['sup', tx('مشرف', 'Supervisor')], ['principal', tx('إدارة', 'Management')], ['owner', tx('قائد المشروع', 'Leader')]];
+  sheet(`<div class="stack"><div class="row between"><h2>${t('howTo')}</h2><button class="iconbtn" data-close>${I('x')}</button></div>
+    ${!session ? `<div class="seg">${roles.map(([r, l]) => `<button data-hr="${r}" class="${r === role ? 'on' : ''}">${l}</button>`).join('')}</div>` : `<p class="small muted">${tx('دليل', 'Guide for')}: <b>${roleName(role)}</b></p>`}
+    ${HELP[role].map(([q, a]) => `<details class="card flat"><summary>${q}</summary><p class="small muted">${a}</p></details>`).join('')}
+    ${role === 'student' && session?.role === 'student' ? `<button class="btn ghost block" data-tour>${I('sparkle')} ${tx('أعد الجولة التعريفية', 'Replay the welcome tour')}</button>` : ''}<button class="btn o block" data-ins>${I('phone')} ${t('install')}</button></div>`, s => {
+    $$('[data-hr]', s).forEach(b => b.onclick = () => { s.remove(); howTo(b.dataset.hr); });
+    $('[data-ins]', s).onclick = () => { s.remove(); install(); };
+    $('[data-tour]', s) && ($('[data-tour]', s).onclick = () => { s.remove(); if (location.hash !== '#home') { location.hash = 'home'; setTimeout(() => tour(me(), true), 500); } else tour(me(), true); }); });
 }
 function install() {
   if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt.userChoice.finally(() => { deferredPrompt = null; }); return; }

@@ -154,4 +154,4 @@ Q.STUDENTS = names.map((name, i) => ({
   reciteMin: [42, 18, 5, 60, 22, 9, 31, 55, 0, 27, 36, 48, 12, 20, 3, 40, 26, 8, 33, 29][i]
 }));
 Q.PRINCIPAL = { name: 'إدارة المشروع', user: 'principal', pass: 'Principal#2026' };
-Q.OWNER = { name: 'مسؤول المشروع', user: 'admin', pass: 'Owner#2026' };
+Q.OWNER = { name: 'قائد المشروع', user: 'admin', pass: 'Owner#2026' };
