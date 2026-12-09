@@ -66,7 +66,7 @@ function setupFolders() {
 
 /* ---------- 3) welcome emails — one per person, written for their role (run sendTestEmails first) ---------- */
 function sendTestEmails() { // sends YOU one sample of each role (student, supervisor, management, owner)
-  const me = Session.getEffectiveUser().getEmail(), people = roster_(); const seen = {};
+  const people = roster_(), me = (people.filter(p => p.role === 'owner')[0] || {}).email; const seen = {};
   people.forEach(u => { if (seen[u.role]) return; seen[u.role] = 1; mail_(u, people, me, '[تجربة] '); });
   Logger.log('Sent ' + Object.keys(seen).length + ' sample emails to ' + me);
 }
