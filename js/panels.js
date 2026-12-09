@@ -332,16 +332,31 @@ function bindPw(scope, find, again) {
     sheet(`<div class="stack" style="text-align:center"><h3>${esc(o.name)}</h3><p>${t('newPass', { p: `<b class="mono" style="font-size:22px">${esc(o.pass)}</b>` })}</p><button class="btn block" data-cp>${t('copy')}</button><button class="btn ghost block" data-close>OK</button></div>`,
       sc => $('[data-cp]', sc).onclick = () => navigator.clipboard?.writeText(o.pass).then(() => toast(t('copied'))).catch(() => {})); again(); });
 }
+function addPerson(kind, after) {
+  sheet(`<div class="stack"><h2>${kind === 'student' ? tx('إضافة طالب', 'Add a student') : tx('إضافة مشرف', 'Add a supervisor')}</h2>
+    <label class="field"><span>${tx('الاسم', 'Name')}</span><input class="input" id="an"></label>
+    <label class="field"><span>${tx('البريد المدرسي (يصبح اسم المستخدم)', 'School email (becomes the username)')}</span><input class="input" id="ae" type="email" style="direction:ltr"></label>
+    <label class="field"><span>${t('team')}</span><select class="sel" id="at">${Q.TEAMS.map(tm => `<option value="${tm.id}">${esc(L(tm))}</option>`).join('')}</select></label>
+    ${kind === 'student' ? `<label class="field"><span>${tx('المشرف', 'Supervisor')}</span><select class="sel" id="as">${D().sups.map(sp => `<option value="${sp.id}">${esc(sp.name)}</option>`).join('')}</select></label>` : ''}
+    <button class="btn block" data-ok>${t('add')}</button></div>`, sc => {
+    $('[data-ok]', sc).onclick = () => { const name = $('#an', sc).value.trim(), email = $('#ae', sc).value.trim().toLowerCase();
+      if (!name || !/.+@.+\..+/.test(email)) return toast(tx('اكتب الاسم والبريد', 'Add the name and email'));
+      const id = email.split('@')[0]; if ([...D().students, ...D().sups].some(x => x.id === id)) return toast(tx('هذا الحساب موجود', 'This account already exists'));
+      const o = { id, name, email, user: id, pass: randPass(), team: $('#at', sc).value };
+      if (kind === 'student') D().students.push({ ...o, sup: $('#as', sc).value, grade: 'MYP4', virtue: 'ihsan', streak: 0, done: [], happyBefore: null, happyNow: null }); else D().sups.push(o);
+      save(); log(`Added ${kind} ${name}`); sc.remove(); toast(tx(`تمت الإضافة — كلمة المرور: ${o.pass}`, `Added — password: ${o.pass}`)); after(); }; });
+}
 function adminStudents(ap) {
   const H = [tx('الطالب', 'Student'), t('team'), tx('المشرف', 'Supervisor'), t('user'), t('pass'), t('grades')];
-  ap.innerHTML = `<div class="card stack"><div class="row wrap"><input class="input grow" id="q" placeholder="${t('search')}" style="max-width:320px"><button class="btn ghost sm" data-csv>${I('copy')} CSV</button></div><div class="scroll"><table class="rt"><thead><tr>${H.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody id="tb"></tbody></table></div></div>`;
+  const req = D().audit.filter(a => /PASSWORD RESET REQUESTED/.test(a.what)).slice(0, 5);
+  ap.innerHTML = `${req.length ? `<div class="card stack" style="border:1.5px solid var(--o);margin-bottom:12px"><h3>${I('lock', 'width=18 style="vertical-align:-3px"')} ${tx('طلبات كلمة مرور جديدة', 'Password reset requests')}</h3>${req.map(a => `<p class="small">${esc(a.who)} <span class="tiny muted">${esc(a.at)}</span></p>`).join('')}<p class="tiny muted">${tx('اضغط ↻ بجانب اسم الطالب لإنشاء كلمة مرور جديدة، ثم أرسلها له.', 'Tap ↻ next to the student to create a new password, then send it to them.')}</p></div>` : ''}<div class="card stack"><div class="row wrap"><input class="input grow" id="q" placeholder="${t('search')}" style="max-width:320px"><button class="btn sm" data-addstu>${I('plus')} ${tx('طالب', 'Student')}</button><button class="btn ghost sm" data-csv>${I('copy')} CSV</button></div><div class="scroll"><table class="rt"><thead><tr>${H.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody id="tb"></tbody></table></div></div>`;
   const rows = (q = '') => { $('#tb').innerHTML = D().students.filter(s => s.name.includes(q)).map(s => `<tr><td data-l="${H[0]}"><span><b>${esc(s.name)}</b> <span class="tiny muted">${esc(s.grade)}</span></span></td>
     <td data-l="${H[1]}"><select data-f="team" data-id="${s.id}" class="sel">${Q.TEAMS.map(tm => `<option value="${tm.id}" ${tm.id === s.team ? 'selected' : ''}>${esc(L(tm))}</option>`).join('')}</select></td>
     <td data-l="${H[2]}"><select data-f="sup" data-id="${s.id}" class="sel">${D().sups.map(sp => `<option value="${sp.id}" ${sp.id === s.sup ? 'selected' : ''}>${esc(sp.name)}</option>`).join('')}</select></td>
     <td data-l="${H[3]}"><span class="mono">${esc(s.user)}</span></td><td data-l="${H[4]}">${pwCell(s, s.id)}</td><td class="num" data-l="${H[5]}">${N(gradeSum(s.id))}</td></tr>`).join('');
     $$('[data-f]', ap).forEach(sel => sel.onchange = () => { const s = D().students.find(x => x.id === sel.dataset.id); s[sel.dataset.f] = sel.value; save(); log(`Changed ${sel.dataset.f} of ${s.name} → ${sel.value}`); toast('✓'); });
     bindPw(ap, (id) => D().students.find(x => x.id === id), () => rows($('#q').value)); };
-  rows(); $('#q').oninput = (e) => rows(e.target.value);
+  rows(); $('#q').oninput = (e) => rows(e.target.value); $('[data-addstu]', ap).onclick = () => addPerson('student', () => adminStudents(ap));
   $('[data-csv]').onclick = () => { const csv = ['name,grade,team,supervisor,username,password,points', ...D().students.map(s => [s.name, s.grade, L(team(s.team)), D().sups.find(x => x.id === s.sup)?.name, s.user, s.pass, gradeSum(s.id)].join(','))].join('\n');
     navigator.clipboard?.writeText(csv).then(() => toast(t('copied'))).catch(() => {}); log('Copied roster CSV'); };
 }
@@ -354,7 +369,7 @@ function adminSups(ap) {
   $$('[data-sn]', ap).forEach(el => el.onchange = () => { const sp = D().sups.find(x => x.id === el.dataset.sn); sp.name = el.value.trim() || sp.name; save(); log(`Renamed supervisor ${sp.id}`); toast('✓'); });
   $$('[data-se]', ap).forEach(el => el.onchange = () => { const sp = D().sups.find(x => x.id === el.dataset.se); if (!/.+@.+\..+/.test(el.value)) return toast(tx('بريد غير صحيح', 'Invalid email')); sp.email = el.value.trim().toLowerCase(); save(); log(`Email of ${sp.name} → ${sp.email}`); toast('✓'); });
   bindPw(ap, (id) => D().sups.find(x => x.id === id), () => adminSups(ap));
-  $('[data-addsup]').onclick = () => { const id = 'sup' + Date.now().toString(36); D().sups.push({ id, name: tx('أ/ مشرف جديد', 'New supervisor'), email: 'new@greenlandschool.org', pass: randPass() }); save(); log('Added supervisor ' + id); adminSups(ap); };
+  $('[data-addsup]').onclick = () => addPerson('sup', () => adminSups(ap));
 }
 function renumber() { ['shared', ...Q.TEAMS.map(x => x.id)].forEach(tr => trackSt(tr).forEach((s, i) => s.n = i + 1)); }
 function adminStations(ap) {
@@ -408,6 +423,7 @@ function editStation(id, track) {
     $$('[data-ok]', box).forEach(el => el.onchange = () => { s.steps[+el.dataset.ok].ok = +el.value; });
     $$('[data-vup]', box).forEach(inp => inp.onchange = async () => { const f = inp.files[0], j = +inp.dataset.vup, st = s.steps[j]; if (!f) return; const msg = $(`[data-vst="${j}"]`, box);
       msg.textContent = tx('جارٍ الرفع…', 'Uploading…');
+      if (C.LIVE) { msg.innerHTML = tx('ارفع الفيديو إلى مجلد «02 فيديوهات وملفات المحطات» في درايف، ثم الصق رابطه في خانة الرابط أعلاه (مشاركة: أي شخص في المدرسة لديه الرابط).', 'Upload the video to the “02” folder in Drive, then paste its link in the link box above.'); return; }
       try { if (Q.api?.live && Q.api.uploadVideo) { const r = await Q.api.uploadVideo(f); if (!r?.id) throw 0; st.driveId = r.id; delete st.videoId; }
         else { const vid = 'v' + Date.now().toString(36); await Q.idb.put('vid_' + vid, f); st.videoId = vid; delete st.driveId; }
         st.videoName = f.name; st.url = ''; log(`Uploaded video ${f.name} for station ${s.id}`); draw(); }
@@ -571,8 +587,8 @@ function adminSettings(ap) {
 }
 function adminAudit(ap) {
   ap.innerHTML = `<div class="card scroll"><table class="rt"><thead><tr><th>${tx('الوقت', 'Time')}</th><th>${tx('من', 'Who')}</th><th>${tx('ماذا', 'What')}</th></tr></thead><tbody>${D().audit.slice(0, 150).map(a => `<tr><td class="mono tiny" data-l="${tx('الوقت', 'Time')}">${esc(a.at)}</td><td class="small" data-l="${tx('من', 'Who')}">${esc(a.who)}</td><td class="small" data-l="${tx('ماذا', 'What')}">${esc(a.what)}</td></tr>`).join('')}</tbody></table></div>
-    <button class="btn ghost sm" style="margin-top:12px" data-wipe>${tx('إعادة بيانات العرض', 'Reset demo data')}</button>`;
-  $('[data-wipe]', ap).onclick = () => { C.db = C.seed(); save(); toast('✓'); Q.V.viewAdmin(); };
+    ${C.LIVE ? '' : `<button class="btn ghost sm" style="margin-top:12px" data-wipe>${tx('إعادة بيانات العرض', 'Reset demo data')}</button>`}`;
+  $('[data-wipe]', ap) && ($('[data-wipe]', ap).onclick = () => { C.db = C.seed(); save(); toast('✓'); Q.V.viewAdmin(); });
 }
 }
 Q.boot();

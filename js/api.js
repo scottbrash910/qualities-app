@@ -1,19 +1,35 @@
-/* Bridge to your own backend. In demo mode (empty config) this does nothing and the app keeps data in the browser.
-   Live mode: uploads go to your Apps Script, which files them as Team → Student → Station in YOUR school Drive. */
+/* Bridge to the school's own backend.
+   - Supabase (database): sign-in, everyone's progress, grades, content. Only reachable through checked functions (backend/schema-public.sql).
+   - Drive (school Google account): students upload on a small Google page that files work as Team → Student → Station.
+   With an empty config.js the app runs as a demo that keeps data in this browser only. */
 window.Q = window.Q || {};
 Q.api = (() => {
   const C = window.QCONFIG || {};
-  const live = !!C.DRIVE_WEBAPP_URL;
+  const live = !!(C.SUPABASE_URL && C.SUPABASE_ANON_KEY);
+  const rpc = async (fn, args) => {
+    const r = await fetch(`${C.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/rpc/${fn}`, { method: 'POST',
+      headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(args || {}) });
+    if (!r.ok) throw new Error('rpc ' + fn + ' ' + r.status);
+    const txt = await r.text(); return txt ? JSON.parse(txt) : null;
+  };
   const toB64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
-  // text/plain avoids a CORS preflight, which Apps Script cannot answer
-  const post = (body) => fetch(C.DRIVE_WEBAPP_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: C.DRIVE_KEY || '', ...body }) }).then(r => r.json()).catch(() => null);
-  async function upload(file, ctx) {
-    if (!live) return;
-    return post({ action: 'upload', team: ctx.team.ar, student: ctx.student.name, station: ctx.station?.n != null ? 'المحطة ' + ctx.station.n : 'عام',
-      name: ctx.name || file.name || 'file', mime: file.type || 'application/octet-stream', data: await toB64(file) });
-  }
-  const uploadVideo = async (file) => live ? post({ action: 'asset', folder: 'stations', name: file.name, mime: file.type || 'video/mp4', data: await toB64(file) }) : null;
-  const uploadFile = async (file, folder) => live ? post({ action: 'asset', folder, name: file.name, mime: file.type || 'application/octet-stream', data: await toB64(file) }) : null;
-  const share = (list) => live ? post({ action: 'share', list }) : null;
-  return { demo: !C.SUPABASE_URL, live, upload, uploadVideo, uploadFile, share, push() {} };
+  const tok = () => { try { return JSON.parse(localStorage.getItem('q_session') || sessionStorage.getItem('q_session'))?.token; } catch { return null; } };
+  return {
+    live, demo: !live, drive: !!C.DRIVE_WEBAPP_URL,
+    login: (u, p) => rpc('q_login', { u, p }),
+    logout: () => tok() && rpc('q_logout', { tok: tok() }).catch(() => {}),
+    pull: () => rpc('q_pull', { tok: tok() }),
+    push: (key, data) => rpc('q_push', { tok: tok(), key, data }),
+    log: (what) => rpc('q_log', { tok: tok(), what }).catch(() => {}),
+    password: (old, nw) => rpc('q_password', { tok: tok(), old, new: nw }),
+    forgot: (u) => rpc('q_forgot', { u }),
+    adminUser: (u) => rpc('q_admin_user', { tok: tok(), u }),
+    recAdd: async (blob, name) => rpc('q_rec_add', { tok: tok(), name, mime: blob.type || 'audio/webm', data: await toB64(blob) }),
+    recGet: (rid) => rpc('q_rec_get', { tok: tok(), rid }),
+    /* the Drive upload page (opens in a new tab, signed in with the school Google account) */
+    uploadUrl: (station) => `${C.DRIVE_WEBAPP_URL}?st=${encodeURIComponent(station?.id || 'general')}&n=${encodeURIComponent(station ? 'المحطة ' + station.n : 'عام')}&t=${encodeURIComponent(station ? (station.ar || '') : '')}`,
+    folderUrl: () => C.DRIVE_WEBAPP_URL ? C.DRIVE_WEBAPP_URL + '?view=1' : '',
+    // demo-era hooks kept harmless
+    upload: async () => null, uploadVideo: async () => null, uploadFile: async () => null, share: async () => null, push_: () => {}
+  };
 })();

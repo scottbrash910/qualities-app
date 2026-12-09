@@ -18,12 +18,18 @@ Object.assign(Q.STR, {
 /* ---------------- store ---------------- */
 const KEY = 'q_db_v5';
 const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
-function seed() {
-  const db = { students: structuredClone(Q.STUDENTS), sups: structuredClone(Q.SUPERVISORS), subs: [], files: [], moods: [], audit: [], drafts: {},
+const LIVE = !!Q.api?.live;
+function baseDb() {
+  const db = { students: [], sups: [], subs: [], files: [], moods: [], audit: [], drafts: {},
     content: structuredClone(Q.STATIONS).map(s => ({ ...s, points: 10, forceOpen: false, steps: s.steps.map(x => x.t === 'text' ? { ...x, minWords: 50 } : x) })),
     ayat: { shared: ['2:195', '3:76'], experts: ['2:195', '3:134'], ambassadors: ['2:195', '16:128'], action: ['2:195', '3:133-134'] },
     criteria: structuredClone(Q.CRITERIA), challenges: structuredClone(Q.CHALLENGES), saRounds: structuredClone(Q.SA_ROUNDS),
-    listens: {}, recites: {}, reps: {}, ch: {}, mirrors: {} };
+    library: structuredClone(Q.LIBRARY), settings: {}, listens: {}, recites: {}, reps: {}, ch: {}, mirrors: {}, review: {}, toured: {}, notified: {} };
+  if (LIVE) { db.content.forEach(c => { c.opens = ''; c.due = ''; }); db.saRounds[0].date = iso(Q.TODAY); } // real launch: the project lead sets the dates
+  return db;
+}
+function seed() {
+  const db = baseDb(); db.students = structuredClone(Q.STUDENTS); db.sups = structuredClone(Q.SUPERVISORS);
   const missions = ['أن أكون سببًا في ابتسامة كل من أقابله، وأن أُتقن كل عمل أبدؤه.', 'أن أستخدم موهبتي في الرسم لأنشر الخير وأُسعد الأطفال في المستشفيات.',
     'أن أكون عادلًا مع إخوتي وأصدقائي، وأن أساعد من لا يجد من يساعده.', 'أن أتعلم كثيرًا لأعلّم غيري، فالعلم صدقة لا تنقطع.'];
   const today = iso(Q.TODAY);
@@ -47,9 +53,15 @@ function seed() {
   db.audit.push({ at: '2026-11-25 09:02', who: 'admin', what: 'Imported roster: 20 students, 5 supervisors (sample)' });
   return db;
 }
-let db; try { db = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!db) { db = seed(); try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} Q.api?.push?.(db); };
-const log = (what) => { db.audit.unshift({ at: new Date().toISOString().slice(0, 16).replace('T', ' '), who: me()?.name || '—', what }); save(); };
+let db; if (LIVE) db = baseDb(); else { try { db = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!db) { db = seed(); try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} } }
+const save = () => { if (LIVE) Q.live.sync(db); else try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} };
+const log = (what) => { db.audit.unshift({ at: new Date().toISOString().slice(0, 16).replace('T', ' '), who: me()?.name || '—', what }); if (LIVE) Q.api.log(what); else save(); };
+let liveReady = false;
+async function liveLoad() {
+  const out = await Q.live.load(baseDb()); if (!out) return false;
+  db = out.db; const st = out.staff[out.me.id]; if (st?.role === 'principal') Q.PRINCIPAL = st; if (st?.role === 'owner') Q.OWNER = st;
+  liveReady = true; return true;
+}
 
 let session; try { session = JSON.parse(localStorage.getItem('q_session') || sessionStorage.getItem('q_session')); } catch {}
 if (session?.role === 'lead') session = { role: 'owner' };
@@ -130,7 +142,14 @@ function viewLogin() {
     <div class="seg">${DEMO.map(([r, k]) => `<button type="button" data-demo="${r}">${t(k)}</button>`).join('')}</div>
     <div class="row between small" style="margin-top:6px"><button type="button" class="muted row" data-howto>${I('help', 'width=16')} ${t('howTo')}</button><button type="button" class="muted row ${deferredPrompt ? 'pulse' : ''}" data-install>${I('phone', 'width=16')} ${t('install')}</button></div>
   </form></div>`;
-  $('#lf').onsubmit = (e) => { e.preventDefault(); const f = new FormData(e.target), u = f.get('u').trim().toLowerCase(), p = f.get('p');
+  if (LIVE) { $('.seg', root)?.previousElementSibling?.previousElementSibling?.remove(); $('.seg', root)?.previousElementSibling?.remove(); $('.seg', root)?.remove(); }
+  $('#lf').onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target), u = f.get('u').trim().toLowerCase(), p = f.get('p');
+    if (LIVE) { const btn = $('#lf .btn'); btn.disabled = true; btn.textContent = '…';
+      try { const r = await Q.api.login(u, p); if (!r) { $('#lerr').hidden = false; return; }
+        session = { role: r.role, id: r.id, token: r.token }; try { (f.get('k') ? localStorage : sessionStorage).setItem('q_session', JSON.stringify(session)); } catch {}
+        if (!await liveLoad()) throw 0; login(session, f.get('k')); }
+      catch { $('#lerr').hidden = false; $('#lerr').textContent = tx('تعذّر الاتصال — تأكد من الإنترنت وحاول مرة أخرى.', 'Could not connect — check the internet and try again.'); }
+      finally { btn.disabled = false; btn.textContent = t('signIn'); } return; }
     const st = db.students.find(x => x.user === u && x.pass === p), sp = db.sups.find(x => (x.email.split('@')[0] === u || x.email === u) && x.pass === p);
     const s = st ? { role: 'student', id: st.id } : sp ? { role: 'sup', id: sp.id } : u === Q.PRINCIPAL.user && p === Q.PRINCIPAL.pass ? { role: 'principal' } : u === Q.OWNER.user && p === Q.OWNER.pass ? { role: 'owner' } : null;
     if (!s) { $('#lerr').hidden = false; return; } login(s, f.get('k')); };
@@ -141,6 +160,10 @@ function login(s, keep) { session = s; try { localStorage.removeItem('q_session'
   location.hash = { student: 'home', sup: 'review', principal: 'dash', owner: 'admin' }[s.role]; render(); }
 function forgot() {
   const live = !!window.QCONFIG?.SUPABASE_URL;
+  if (live) return sheet(`<div class="stack"><h2>${t('trouble')}</h2><p class="small muted">${tx('اكتب بريدك المدرسي، وسيصل طلبك فورًا إلى مسؤول المشروع ليعطيك كلمة مرور جديدة.', 'Type your school email; your request goes straight to the project lead, who will give you a new password.')}</p>
+    <label class="field"><span>${tx('البريد المدرسي', 'School email')}</span><input class="input" id="fe" type="email" autocomplete="email" style="direction:ltr"></label>
+    <button class="btn block" data-send>${tx('أرسل الطلب', 'Send request')}</button><p class="small" id="fm"></p></div>`, s => {
+    $('[data-send]', s).onclick = async () => { const e = $('#fe', s).value.trim(); if (!e) return; try { await Q.api.forgot(e); $('#fm', s).textContent = tx('وصل طلبك ✓ — ستصلك كلمة المرور الجديدة من مسؤول المشروع.', 'Request sent ✓ — the project lead will give you a new password.'); } catch { $('#fm', s).textContent = tx('تعذّر الإرسال — حاول مرة أخرى.', 'Could not send — try again.'); } }; });
   sheet(`<div class="stack"><h2>${t('trouble')}</h2><p class="small muted">${tx('اكتب بريدك الإلكتروني المسجّل وسنرسل لك رابطًا لتعيين كلمة مرور جديدة.', 'Enter your registered email and we will send you a link to set a new password.')}</p>
     <label class="field"><span>${tx('البريد الإلكتروني', 'Email')}</span><input class="input" id="fe" type="email" autocomplete="email" style="direction:ltr"></label>
     <button class="btn block" data-send>${tx('أرسل رابط الاستعادة', 'Send reset link')}</button><p class="small" id="fm"></p></div>`, s => {
@@ -157,7 +180,10 @@ function account() {
     <label class="field"><span>${tx('أعد كتابة كلمة المرور الجديدة', 'Repeat new password')}</span><input class="input" id="p2" type="password" autocomplete="new-password"></label>
     <button class="btn block" data-ch>${tx('غيّر كلمة المرور', 'Change password')}</button>
     <p class="tiny muted">${tx('ملاحظة: مسؤول المشروع يستطيع رؤية كلمة المرور وإعادة ضبطها إن نسيتها.', 'Note: the project lead can see and reset your password if you forget it.')}</p></div>`, s => {
-    $('[data-ch]', s).onclick = () => { const [a, b, c] = ['#p0', '#p1', '#p2'].map(q => $(q, s).value);
+    $('[data-ch]', s).onclick = async () => { const [a, b, c] = ['#p0', '#p1', '#p2'].map(q => $(q, s).value);
+      if (LIVE) { if (b.length < 6) return toast(tx('٦ أحرف على الأقل', 'At least 6 characters')); if (b !== c) return toast(tx('كلمتا المرور غير متطابقتين', 'Passwords do not match'));
+        const ok = await Q.api.password(a, b).catch(() => false); if (!ok) return toast(tx('كلمة المرور الحالية غير صحيحة', 'Current password is wrong'));
+        s.remove(); return toast(tx('تم تغيير كلمة المرور ✓', 'Password changed ✓')); }
       if (a !== u.pass) return toast(tx('كلمة المرور الحالية غير صحيحة', 'Current password is wrong'));
       if (b.length < 6) return toast(tx('٦ أحرف على الأقل', 'At least 6 characters')); if (b !== c) return toast(tx('كلمتا المرور غير متطابقتين', 'Passwords do not match'));
       u.pass = b; log(`Password changed by ${u.name}`); s.remove(); toast(tx('تم تغيير كلمة المرور ✓', 'Password changed ✓')); };
@@ -194,7 +220,7 @@ function viewHome() {
   <p class="tiny muted" style="text-align:center">${tx('رسالة المدرسة: أن نساهم في جعل العالم مكانًا أسعد من خلال إحسان الأقوال والأفعال.', 'Our mission: to make the world a happier place through excellence in words and deeds.')}</p></div>
   </main>`, 'home');
   $$('.flip').forEach(f => f.onclick = () => f.classList.toggle('on'));
-  $$('[data-mood]').forEach(b => b.onclick = () => { db.moods = db.moods.filter(m => !(m.sid === stu.id && m.d === 0)); db.moods.push({ sid: stu.id, d: 0, v: +b.dataset.mood, mine: true }); save(); toast(t('moodSaved')); viewHome(); });
+  $$('[data-mood]').forEach(b => b.onclick = () => { db.moods = db.moods.filter(m => !(m.sid === stu.id && m.d === 0)); db.moods.push({ sid: stu.id, d: 0, at: iso(new Date()), v: +b.dataset.mood, mine: true }); save(); toast(t('moodSaved')); viewHome(); });
   $('[data-recall]').onclick = recall;
   Q.V.bindHome?.(stu);
   if (!db.toured?.[stu.id]) setTimeout(() => location.hash.slice(1) === 'home' || !location.hash ? tour(stu) : 0, 400); else remind(stu);
@@ -267,6 +293,7 @@ const tourTarget = (sel) => { const pick = (q) => [...document.querySelectorAll(
   return pick(sel); };
 const tourVideo = () => db.settings?.tourVideo || 'media/intro.mp4';
 function tour(stu, replay) {
+  if (document.querySelector('.ctour')) return;
   const steps = TOUR.filter(x => tourTarget(x[0])); let k = -1;
   const ov = document.createElement('div'); ov.className = 'ctour'; document.body.append(ov);
   const done = () => { (db.toured ||= {})[stu.id] = 1; save(); ov.remove(); scrollTo({ top: 0, behavior: 'smooth' }); if (!replay) remind(stu); };
@@ -365,7 +392,7 @@ function viewStation(id) {
     const quiz = { ok: qs.filter(([x, k]) => a['q' + k] === x.ok).length, total: qs.length };
     db.subs = db.subs.filter(x => !(x.sid === stu.id && x.st === s.id)); const late = Math.max(lateBy(s.due), ...s.steps.map(x => lateBy(x.due)));
     db.subs.push({ id: 'sub' + Date.now(), sid: stu.id, st: s.id, status: 'sub', at: iso(new Date()), answers: a, quiz, late });
-    stu.streak++; save(); confetti(); toast(t('submitted')); summary(); };
+    if (a.virtue) stu.virtue = a.virtue; stu.streak++; save(); confetti(); toast(t('submitted')); summary(); };
   const summary = () => { const sb = subOf(stu.id, s.id), crit = criteria(s.track);
     stuShell(`<main class="stack-lg narrow"><button class="row small link" data-back>${backI()} ${t('journey')}</button>
     <section class="card hero stack"><span class="chip o" style="align-self:flex-start">${tx('المحطة', 'Station')} ${N(s.n)}</span><h1>${esc(L(s))}</h1><div class="row wrap">${stChip(sb?.status || st)}${lateChip(sb?.late)}${sb?.status === 'ok' && sb.grade != null ? `<span class="chip o">${I('star')} ${t('gradeOf')}: ${N(sb.grade)}/${N(s.points || 10)}</span>` : ''}</div></section>
@@ -390,7 +417,7 @@ function renderStep(step, box, ans, stu, s, k) {
     case 'goals': box.innerHTML = `<section class="card hero stack"><h1>${esc(L(s))}</h1><p class="muted">${tx('خذ نفسًا عميقًا. لا توجد إجابة خاطئة حين تكتب عن نفسك — الخطأ الوحيد ألّا تكون صادقًا.', "Take a breath. There's no wrong answer when you write about yourself — only not being honest.")}</p></section>
       ${(s.goalsAr || []).length ? `<section class="card stack"><h3>${t('goals')}</h3>${(AR() || !s.goalsEn?.length ? s.goalsAr : s.goalsEn).map(g => `<p class="row" style="align-items:flex-start">${I('target', 'width=18 style="flex:none;margin-top:4px;color:var(--o2)"')} ${esc(g)}</p>`).join('')}</section>` : ''}
       <p class="small muted">${t('saved')} · ${tx('درجة المحطة', 'Station points')}: ${N(s.points || 10)} · ${tx('عدد المهام', 'Tasks')}: ${N(s.steps.length)}</p>`; break;
-    case 'video': { const yid = ytId(step.url);
+    case 'video': { const yid = ytId(step.url); if (!step.driveId && /drive\.google\.com/.test(step.url || '')) step = { ...step, driveId: (step.url.match(/\/d\/([\w-]{20,})/) || [])[1] };
       box.innerHTML = `${head(L(step))}${step.driveId ? `<div class="video" style="padding:0;overflow:hidden"><iframe src="https://drive.google.com/file/d/${esc(step.driveId)}/preview" allow="autoplay" allowfullscreen style="width:100%;height:100%;border:0"></iframe></div>`
         : step.videoId ? `<div class="video" style="padding:0;overflow:hidden;background:#000"><video controls playsinline preload="metadata" style="width:100%;height:100%" data-vid></video></div>`
         : yid ? `<div class="video" style="padding:0;overflow:hidden"><iframe src="https://www.youtube-nocookie.com/embed/${yid}?rel=0&modestbranding=1&playsinline=1" title="video" allow="accelerometer; encrypted-media; picture-in-picture" allowfullscreen style="width:100%;height:100%;border:0"></iframe></div>`
@@ -434,9 +461,10 @@ function renderStep(step, box, ans, stu, s, k) {
   }
 }
 const drivePath = (stu, s) => `Qualities / ${L(team(stu.team))} / ${stu.name}${s ? ' / ' + tx('المحطة ', 'Station ') + N(s.n) : ''}`;
-const dropZone = () => `<label class="drop">${I('upload')}<b>${t('uploadHint')}</b><span class="tiny">JPG · PNG · MP4 · PDF · DOCX · MP3</span><input type="file" multiple hidden accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.ppt,.pptx"></label>`;
-const fileRow = (f) => `<div><span class="badge">${I(f.type.startsWith('image') ? 'sun' : f.type.startsWith('audio') ? 'mic' : f.type.startsWith('video') ? 'play' : 'file')}</span><span class="grow"><b class="small" style="display:block;overflow-wrap:anywhere">${esc(f.name)}</b><span class="tiny muted">${(f.size / 1024 / 1024).toFixed(1)} MB · ${esc(f.at)}${f.st && station(f.st) ? ' · ' + tx('المحطة ', 'Station ') + N(station(f.st).n) : ''}</span> ${lateChip(f.late)}</span>${f.url ? `<audio controls src="${f.url}" style="height:34px;max-width:150px"></audio>` : `<span class="chip">${I('drive')} Drive</span>`}</div>`;
+const dropZone = () => LIVE ? `<a class="drop" href="#" data-up>${I('upload')}<b>${tx('ارفع إلى درايف المدرسة', 'Upload to the school Drive')}</b><span class="tiny">${Q.api.drive ? tx('تُفتح صفحة جوجل — ادخل بحساب المدرسة، ثم ارجع هنا', 'A Google page opens — use your school account, then come back') : tx('الرفع يُفعَّل قريبًا', 'Uploads open soon')}</span></a>` : `<label class="drop">${I('upload')}<b>${t('uploadHint')}</b><span class="tiny">JPG · PNG · MP4 · PDF · DOCX · MP3</span><input type="file" multiple hidden accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.ppt,.pptx"></label>`;
+const fileRow = (f) => `<div><span class="badge">${I(f.type.startsWith('image') ? 'sun' : f.type.startsWith('audio') ? 'mic' : f.type.startsWith('video') ? 'play' : 'file')}</span><span class="grow"><b class="small" style="display:block;overflow-wrap:anywhere">${esc(f.name)}</b><span class="tiny muted">${(f.size / 1024 / 1024).toFixed(1)} MB · ${esc(f.at)}${f.st && station(f.st) ? ' · ' + tx('المحطة ', 'Station ') + N(station(f.st).n) : ''}</span> ${lateChip(f.late)}</span>${f.url?.startsWith('blob:') ? `<audio controls src="${f.url}" style="height:34px;max-width:150px"></audio>` : f.rec ? `<button class="btn ghost sm" data-recplay="${f.rec}">${I('play')}</button>` : f.url ? `<a class="chip" href="${esc(f.url)}" target="_blank" rel="noopener">${I('drive')} ${tx('افتح', 'Open')}</a>` : `<span class="chip">${I('drive')} Drive</span>`}</div>`;
 function bindDrop(box, stu, stId, after) {
+  if (LIVE) { const a = $('[data-up]', box); if (a) a.onclick = (e) => { e.preventDefault(); if (!Q.api.drive) return toast(tx('الرفع يُفعَّل قريبًا', 'Uploads open soon')); open(Q.api.uploadUrl(station(stId())), '_blank', 'noopener'); }; return; }
   $('input[type=file]', box).onchange = async (e) => { const sid = stId(); for (const f of e.target.files) {
     const stn = station(sid), upStep = stn?.steps.find(x => x.t === 'upload' && x.due);
     db.files.push({ id: 'f' + Date.now() + Math.random(), sid: stu.id, st: sid || 'general', name: f.name, type: f.type || 'application/octet-stream', size: f.size, at: iso(new Date()), late: lateBy(upStep?.due || stn?.due) });
@@ -534,7 +562,9 @@ function viewQuran(pre) {
     let rec = null;
     $('[data-rec]').onclick = async (e) => { const b = e.currentTarget;
       if (rec) { const blob = await rec.stop(); rec = null; b.innerHTML = I('mic') + ' ' + tx('سجّل', 'Record'); b.classList.remove('red');
-        db.files.push({ id: 'r' + Date.now(), sid: stu.id, st: 'quran', name: `${tx('تسميع', 'Recitation')} ${sname(v)} ${v.n}.webm`, type: 'audio/webm', size: blob.size, at: iso(new Date()), url: URL.createObjectURL(blob) });
+        const rf = { id: 'r' + Date.now(), sid: stu.id, st: 'quran', name: `${tx('تسميع', 'Recitation')} ${sname(v)} ${v.n}.webm`, type: 'audio/webm', size: blob.size, at: iso(new Date()), url: URL.createObjectURL(blob) };
+        if (LIVE) { const rid = await Q.api.recAdd(blob, rf.name).catch(() => null); if (!rid) return toast(tx('تعذّر إرسال التسجيل — حاول مرة أخرى', 'Could not send the recording — try again')); rf.rec = rid; }
+        db.files.push(rf);
         Q.api?.upload?.(blob, { student: stu, team: team(stu.team), station: null, name: `recite-${v.key}.webm` }); save(); toast(t('q_rec')); return; }
       if (recog) recog.stop();
       try { rec = await Q.Quran.recorder(); } catch { rec = null; }
@@ -618,7 +648,7 @@ function go(h) { location.hash = h; }
 function render() {
   document.documentElement.style.setProperty('--flip', AR() ? -1 : 1);
   const h = location.hash.slice(1) || '';
-  if (!session || !me()) return viewLogin();
+  if (!session || (LIVE && !liveReady) || !me()) return viewLogin();
   if (player && !h.startsWith('quran')) player.pause(); if (recog && !h.startsWith('quran')) { recog.stop(); recog = null; }
   const r = session.role;
   if (r === 'student') {
@@ -634,7 +664,8 @@ function render() {
 }
 document.addEventListener('click', e => {
   if (e.target.closest('[data-lang]')) setLang(AR() ? 'en' : 'ar');
-  if (e.target.closest('[data-logout]')) { session = null; try { localStorage.removeItem('q_session'); sessionStorage.removeItem('q_session'); } catch {} location.hash = ''; render(); }
+  const rp = e.target.closest('[data-recplay]'); if (rp) { rp.disabled = true; Q.api.recGet(rp.dataset.recplay).then(r => { if (!r) return toast('—'); const a = new Audio(`data:${r.mime};base64,${r.data}`); a.play(); }).finally(() => { rp.disabled = false; }); }
+  if (e.target.closest('[data-logout]')) { if (LIVE) { Q.api.logout(); liveReady = false; db = baseDb(); } session = null; try { localStorage.removeItem('q_session'); sessionStorage.removeItem('q_session'); } catch {} location.hash = ''; render(); }
   if (e.target.closest('[data-howto]')) howTo();
   if (e.target.closest('[data-install]')) install();
   if (e.target.closest('[data-account]')) account();
@@ -645,7 +676,16 @@ document.documentElement.lang = Q.lang; document.documentElement.dir = AR() ? 'r
 
 /* shared core for js/panels.js */
 Q.V = Q.V || {};
-Q.C = { $, $$, esc, t, L, I, N, AR, tx, pct, root, iso, get db() { return db; }, set db(v) { db = v; }, seed, save, log, get session() { return session; }, me, ST, team, station, virtue, subOf, sharedSt, trackSt, myStations,
+Q.C = { LIVE, baseDb, $, $$, esc, t, L, I, N, AR, tx, pct, root, iso, get db() { return db; }, set db(v) { db = v; }, seed, save, log, get session() { return session; }, me, ST, team, station, virtue, subOf, sharedSt, trackSt, myStations,
   daysTo, lateBy, lateChip, revWeek, revStreak, initials, gradeSum, gradeMax, listensOf, recitesOf, criteria, status, stChip, toast, sheet, confetti, chev, backI, topbar, tabsBar, stuShell, tabbar, honorBoard, honorCard, bindHonor, fileRow, go, render, renderStep, teamPct };
-Q.boot = () => { render(); if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); };
+async function refresh() { if (!LIVE || !session?.token || Q.live.pending() || document.querySelector('.scrim,.ctour') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
+  if (await liveLoad().catch(() => false)) render(); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+setInterval(() => { if (session && session.role !== 'student') refresh(); }, 120000);
+Q.live && (Q.live.onSaved = (ok) => { if (!ok) toast(tx('تعذّر الحفظ — تأكد من الإنترنت، سنحاول مرة أخرى.', 'Could not save — check the internet; we will retry.')); });
+Q.boot = async () => {
+  if (LIVE && session?.token) { root.innerHTML = `<div class="login"><div class="cover"><div class="seal" style="margin:auto"><img src="icons/gpis-logo.png" alt=""></div><h1>${t('appName')}</h1><p>…</p></div></div>`;
+    try { if (!await liveLoad()) { session = null; try { localStorage.removeItem('q_session'); sessionStorage.removeItem('q_session'); } catch {} } }
+    catch { root.innerHTML = `<div class="login"><div class="cover"><h1>${t('appName')}</h1><p>${tx('لا يوجد اتصال بالإنترنت', 'No internet connection')}</p><button class="btn o" onclick="location.reload()">${tx('أعد المحاولة', 'Retry')}</button></div></div>`; return; } }
+  render(); if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); };
 }
