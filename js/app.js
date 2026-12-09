@@ -54,12 +54,13 @@ function seed() {
   return db;
 }
 let db; if (LIVE) db = baseDb(); else { try { db = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!db) { db = seed(); try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} } }
-const save = () => { if (LIVE) Q.live.sync(db); else try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} };
+let previewNote = 0;
+const save = () => { if (session?.viewAs) { if (Date.now() - previewNote > 4000) { previewNote = Date.now(); toast(tx('وضع المعاينة — لا يُحفظ أي تغيير', 'Preview mode — nothing is saved')); } return; } if (LIVE) Q.live.sync(db); else try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} };
 const log = (what) => { db.audit.unshift({ at: new Date().toISOString().slice(0, 16).replace('T', ' '), who: me()?.name || '—', what }); if (LIVE) Q.api.log(what); else save(); };
 let liveReady = false;
 async function liveLoad() {
   const out = await Q.live.load(baseDb()); if (!out) return false;
-  db = out.db; const st = out.staff[out.me.id]; if (st?.role === 'principal') Q.PRINCIPAL = st; if (st?.role === 'owner') Q.OWNER = st;
+  db = out.db; db.staff = out.staff; const st = out.staff[out.me.id]; if (st?.role === 'principal') Q.PRINCIPAL = st; if (st?.role === 'owner') Q.OWNER = st;
   liveReady = true; return true;
 }
 
@@ -116,7 +117,38 @@ function confetti() {
 function setLang(l) { Q.lang = l; document.documentElement.lang = l; document.documentElement.dir = l === 'ar' ? 'rtl' : 'ltr'; try { localStorage.setItem('q_lang', l); } catch {} render(); }
 const chev = (w = 16) => I('chev', `width=${w} style="transform:scaleX(var(--flip,1))"`);
 const backI = (w = 16) => I('back', `width=${w} style="transform:scaleX(var(--flip,1))"`);
-const topbar = (extra = '') => `<header class="top"><img class="seal" src="icons/gpis-logo.png" alt="GPIS"><div class="grow"><div class="t1">${t('appName')}</div><div class="t2">${t('appSub')}</div></div>
+const roleName = (r) => ({ student: tx('طالب', 'Student'), sup: tx('مشرف', 'Supervisor'), principal: tx('إدارة المشروع', 'Management'), owner: tx('مسؤول المشروع', 'Project lead') }[r] || r);
+/* Owner only: open the app exactly as one specific person sees it (read-only preview) */
+let ownerSession = null;
+function viewAsPicker() {
+  const staff = Object.values(db.staff || {}).filter(x => x.role === 'principal');
+  if (!LIVE && !staff.length) staff.push({ id: 'principal', name: Q.PRINCIPAL.name, role: 'principal' });
+  const row = (role, x, sub) => `<button class="pick" data-va="${role}|${x.id}" data-q="${esc((x.name + ' ' + (x.email || '') + ' ' + (sub || '')).toLowerCase())}"><span class="av" style="background:${role === 'student' ? team(x.team)?.color : role === 'sup' ? '#2B7BB9' : '#F39523'}">${esc(initials(x.name))}</span><span class="grow"><b class="small">${esc(x.name)}</b><span class="tiny muted" style="display:block">${esc(sub || '')}</span></span>${chev(16)}</button>`;
+  const sec = (title, items) => items.length ? `<div class="pickgrp"><p class="tiny muted">${title}</p>${items.join('')}</div>` : '';
+  const html = sec(tx('إدارة المشروع', 'Management'), staff.map(x => row('principal', x, tx('لوحة إدارة المشروع', 'Management dashboard'))))
+    + sec(tx('المشرفون', 'Supervisors'), db.sups.map(x => row('sup', x, [x.team && team(x.team) ? L(team(x.team)) : '', `${N(db.students.filter(s => s.sup === x.id).length)} ${tx('طلاب', 'students')}`].filter(Boolean).join(' · '))))
+    + Q.TEAMS.map(tm => sec(L(tm), db.students.filter(s => s.team === tm.id).map(x => row('student', x, db.sups.find(p => p.id === x.sup)?.name || '')))).join('');
+  sheet(`<div class="stack"><div class="row between"><h2>${tx('عرض التطبيق كشخص', 'View the app as someone')}</h2><button class="iconbtn" data-close>${I('x')}</button></div>
+    <p class="small muted">${tx('اختر أي شخص لترى التطبيق كما يراه تمامًا. المعاينة للعرض فقط ولا تُغيّر بياناته.', 'Pick anyone to see the app exactly as they do. Preview is read-only and changes nothing.')}</p>
+    <input class="input" data-vq placeholder="${t('search')}"><div class="picklist">${html}</div></div>`, sc => {
+    $('[data-vq]', sc).oninput = (e) => { const q = e.target.value.trim().toLowerCase(); $$('.pick', sc).forEach(b => b.hidden = q && !b.dataset.q.includes(q)); $$('.pickgrp', sc).forEach(g => g.hidden = ![...g.querySelectorAll('.pick')].some(b => !b.hidden)); };
+    $$('[data-va]', sc).forEach(b => b.onclick = () => { const [role, id] = b.dataset.va.split('|'); sc.remove(); startViewAs(role, id); });
+  });
+}
+function startViewAs(role, id) {
+  if (session?.role !== 'owner' || session.viewAs) return;
+  ownerSession = session; ownerSession.ownerPrincipal = Q.PRINCIPAL;
+  if (role === 'principal' && db.staff?.[id]) Q.PRINCIPAL = db.staff[id];
+  session = { role, id, token: ownerSession.token, viewAs: true };
+  log(`Previewed the app as ${role} ${id}`);
+  location.hash = { student: 'home', sup: 'review', principal: 'dash' }[role]; render(); scrollTo(0, 0);
+}
+async function exitViewAs() {
+  if (!ownerSession) return; Q.PRINCIPAL = ownerSession.ownerPrincipal || Q.PRINCIPAL; session = ownerSession; ownerSession = null; delete session.ownerPrincipal;
+  if (LIVE) await liveLoad().catch(() => {}); else { try { db = JSON.parse(localStorage.getItem(KEY)) || db; } catch {} }
+  location.hash = 'admin'; render(); scrollTo(0, 0);
+}
+const topbar = (extra = '') => `${session?.viewAs ? `<div class="viewbar">${I('eye', 'width=16')} <span class="grow">${tx('معاينة كـ', 'Viewing as')} <b>${esc(me()?.name || '')}</b> · ${esc(roleName(session.role))} · ${tx('للعرض فقط', 'read-only')}</span><button data-exitview>${tx('إنهاء المعاينة', 'Exit preview')}</button></div>` : ''}<header class="top"><img class="seal" src="icons/gpis-logo.png" alt="GPIS"><div class="grow"><div class="t1">${t('appName')}</div><div class="t2">${t('appSub')}</div></div>
   ${extra}${session?.role === 'student' ? `<button class="iconbtn" data-howto aria-label="${t('howTo')}">${I('help')}</button>` : ''}${session && ['student', 'sup'].includes(session.role) ? `<button class="iconbtn" data-account aria-label="${t('account')}">${I('lock')}</button>` : ''}<button class="langbtn" data-lang>${t('lang')}</button><button class="iconbtn" data-logout aria-label="${t('logout')}">${I('logout')}</button></header>`;
 const tabsBar = (list, on, attr) => `<div class="tabs">${list.map(([k, label, ic]) => `<button data-${attr}="${k}" class="${k === on ? 'on' : ''}">${ic ? I(ic) + ' ' : ''}${label}</button>`).join('')}</div>`;
 /* tiny IndexedDB store for videos uploaded in demo mode */
@@ -223,7 +255,7 @@ function viewHome() {
   $$('[data-mood]').forEach(b => b.onclick = () => { db.moods = db.moods.filter(m => !(m.sid === stu.id && m.d === 0)); db.moods.push({ sid: stu.id, d: 0, at: iso(new Date()), v: +b.dataset.mood, mine: true }); save(); toast(t('moodSaved')); viewHome(); });
   $('[data-recall]').onclick = recall;
   Q.V.bindHome?.(stu);
-  if (!db.toured?.[stu.id]) setTimeout(() => location.hash.slice(1) === 'home' || !location.hash ? tour(stu) : 0, 400); else remind(stu);
+  if (session.viewAs) {} else if (!db.toured?.[stu.id]) setTimeout(() => location.hash.slice(1) === 'home' || !location.hash ? tour(stu) : 0, 400); else remind(stu);
 }
 /* ---------- deadlines, reminders and the welcome tour ---------- */
 function deadlines(stu) {
@@ -665,6 +697,8 @@ function render() {
 document.addEventListener('click', e => {
   if (e.target.closest('[data-lang]')) setLang(AR() ? 'en' : 'ar');
   const rp = e.target.closest('[data-recplay]'); if (rp) { rp.disabled = true; Q.api.recGet(rp.dataset.recplay).then(r => { if (!r) return toast('—'); const a = new Audio(`data:${r.mime};base64,${r.data}`); a.play(); }).finally(() => { rp.disabled = false; }); }
+  if (e.target.closest('[data-exitview]') || (session?.viewAs && e.target.closest('[data-logout]'))) { exitViewAs(); return; }
+  if (e.target.closest('[data-viewas]')) viewAsPicker();
   if (e.target.closest('[data-logout]')) { if (LIVE) { Q.api.logout(); liveReady = false; db = baseDb(); } session = null; try { localStorage.removeItem('q_session'); sessionStorage.removeItem('q_session'); } catch {} location.hash = ''; render(); }
   if (e.target.closest('[data-howto]')) howTo();
   if (e.target.closest('[data-install]')) install();
