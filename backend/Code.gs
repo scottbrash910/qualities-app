@@ -71,16 +71,22 @@ function sendTestEmails() { // sends YOU one sample of each role (student, super
   people.forEach(u => { if (seen[u.role]) return; seen[u.role] = 1; mail_(u, people, me, '[تجربة] '); });
   Logger.log('Sent ' + Object.keys(seen).length + ' sample emails to ' + me);
 }
+function createWelcomeDrafts() { // puts one ready email per person in YOUR Gmail drafts — nothing is sent
+  const people = roster_(); let n = 0;
+  people.forEach(u => { if (!u.email) return; mail_(u, people, u.email, '', true); n++; });
+  Logger.log('Created ' + n + ' drafts in Gmail → Drafts. Review them, then send or schedule.');
+}
 function sendWelcomeEmails() {
   const done = PropertiesService.getScriptProperties(), people = roster_(); let n = 0;
   people.forEach(u => { if (!u.email || done.getProperty('sent_' + u.id)) return; mail_(u, people, u.email, ''); done.setProperty('sent_' + u.id, new Date().toISOString()); n++; Utilities.sleep(400); });
   Logger.log('Sent ' + n + ' welcome emails (people already emailed were skipped).');
 }
-function mail_(u, people, to, tag) {
+function mail_(u, people, to, tag, asDraft) {
   const first = String(u.name).split(' ')[0], byId = {}; people.forEach(p => byId[p.id] = p);
   const team = TEAMS[u.team] || '', sup = byId[u.sup] ? byId[u.sup].name : '';
   const C = { g: '#126B2E', o: '#F39523', ink: '#17251C', mute: '#6B786F', line: '#E9E1D2', bg: '#F7F4EC' };
-  const btn = (txt) => `<a href="${APP_URL}" style="display:inline-block;background:${C.o};color:#fff;text-decoration:none;font-weight:bold;padding:12px 28px;border-radius:999px">${txt}</a>`;
+  const link = APP_URL + '/#login?u=' + encodeURIComponent(u.username) + '&p=' + encodeURIComponent(u.password);
+  const btn = (txt) => `<a href="${link}" style="display:inline-block;background:${C.o};color:#fff;text-decoration:none;font-weight:bold;padding:12px 28px;border-radius:999px">${txt}</a>`;
   const li = (items) => items.map(x => `<tr><td style="vertical-align:top;color:${C.g};font-weight:bold;padding:4px 0 4px 10px">✓</td><td style="padding:4px 0">${x}</td></tr>`).join('');
   const R = {
     student: { subject: `${first}، رحلتك في مشروع الصفات والسعادة تبدأ الآن 🌱`,
@@ -110,7 +116,8 @@ function mail_(u, people, to, tag) {
     <table cellpadding="0" cellspacing="0" style="width:100%;background:${C.bg};border-radius:14px;padding:14px 16px;margin:0 0 16px">
      <tr><td style="color:${C.mute};padding:3px 0">اسم المستخدم</td><td dir="ltr" style="text-align:left;font-weight:bold">${u.username}</td></tr>
      <tr><td style="color:${C.mute};padding:3px 0">كلمة المرور</td><td dir="ltr" style="text-align:left;font-weight:bold">${u.password}</td></tr></table>
-    <div style="text-align:center;margin:0 0 18px">${btn('افتح التطبيق')}</div>
+    <div style="text-align:center;margin:0 0 6px">${btn('افتح التطبيق')}</div>
+    <p style="text-align:center;margin:0 0 18px;font-size:13px;color:${C.mute}">الزر يملأ بياناتك تلقائيًا — فقط اضغط «دخول».</p>
     <table cellpadding="0" cellspacing="0" style="width:100%;margin:0 0 14px">${li(R.what)}</table>
     <p style="margin:0 0 10px"><b>خطوتك الأولى:</b> ${R.first}</p>
     <p style="margin:0 0 10px;font-size:14px;color:${C.mute}"><b style="color:${C.ink}">ثبّته على هاتفك:</b> آيفون — Safari ← زر المشاركة ← «إضافة إلى الشاشة الرئيسية». أندرويد — Chrome ← ⋮ ← «تثبيت التطبيق».</p>
@@ -118,8 +125,10 @@ function mail_(u, people, to, tag) {
     <p style="margin:14px 0 0;font-size:13px;color:${C.mute}">يمكنك تغيير كلمة المرور من زر 🔒 بعد الدخول. نسيتها؟ اضغط «نسيت كلمة المرور؟» في صفحة الدخول.</p>
    </div></div>
   <p dir="ltr" style="text-align:center;font-size:12px;color:${C.mute};margin:12px">Qualities · GPIS — sign in at ${APP_URL.replace('https://', '')} with the username and password above.</p></div>`;
-  const plain = [String(R.hello).replace(/<[^>]+>/g, ''), '', 'اسم المستخدم: ' + u.username, 'كلمة المرور: ' + u.password, 'الرابط: ' + APP_URL, '', R.what.map(x => '- ' + x).join('\n'), '', 'خطوتك الأولى: ' + R.first, R.note || ''].join('\n');
-  MailApp.sendEmail({ to: to, subject: tag + R.subject, body: plain, htmlBody: html, name: 'Qualities · GPIS', replyTo: me_() });
+  const plain = [String(R.hello).replace(/<[^>]+>/g, ''), '', 'اسم المستخدم: ' + u.username, 'كلمة المرور: ' + u.password, 'رابط الدخول (يملأ بياناتك تلقائيًا): ' + link, '', R.what.map(x => '- ' + x).join('\n'), '', 'خطوتك الأولى: ' + R.first, R.note || ''].join('\n');
+  const msg = { to: to, subject: tag + R.subject, body: plain, htmlBody: html };
+  if (asDraft) GmailApp.createDraft(to, msg.subject, plain, { htmlBody: html, name: 'Qualities · GPIS' });
+  else MailApp.sendEmail({ to: to, subject: msg.subject, body: plain, htmlBody: html, name: 'Qualities · GPIS', replyTo: me_() });
 }
 
 const PAGE = `<!DOCTYPE html><html lang="ar" dir="rtl"><head><base target="_top"><meta charset="utf-8"><style>
