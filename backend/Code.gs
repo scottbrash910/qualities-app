@@ -72,8 +72,12 @@ function sendTestEmails() { // sends YOU one sample of each role (student, super
   Logger.log('Sent ' + Object.keys(seen).length + ' sample emails to ' + me);
 }
 function createWelcomeDrafts() { // puts one ready email per person in YOUR Gmail drafts — nothing is sent
-  const people = roster_(); let n = 0;
+  const people = roster_(); let n = 0, removed = 0;
+  const mine = {}; people.forEach(u => { if (u.email) mine[u.email.toLowerCase()] = 1; });
+  GmailApp.getDrafts().forEach(d => { const m = d.getMessage(); // replace earlier welcome drafts instead of duplicating them
+    if (mine[String(m.getTo()).toLowerCase()] && m.getBody().indexOf('qualities-gpis.vercel.app') > -1) { d.deleteDraft(); removed++; } });
   people.forEach(u => { if (!u.email) return; mail_(u, people, u.email, '', true); n++; });
+  if (removed) Logger.log('Replaced ' + removed + ' earlier welcome drafts.');
   Logger.log('Created ' + n + ' drafts in Gmail → Drafts. Review them, then send or schedule.');
 }
 function sendWelcomeEmails() {
@@ -89,7 +93,7 @@ function mail_(u, people, to, tag, asDraft) {
   const btn = (txt) => `<a href="${link}" style="display:inline-block;background:${C.o};color:#fff;text-decoration:none;font-weight:bold;padding:12px 28px;border-radius:999px">${txt}</a>`;
   const li = (items) => items.map(x => `<tr><td style="vertical-align:top;color:${C.g};font-weight:bold;padding:4px 0 4px 10px">✓</td><td style="padding:4px 0">${x}</td></tr>`).join('');
   const R = {
-    student: { subject: `${first}، رحلتك في مشروع الصفات والسعادة تبدأ الآن 🌱`,
+    student: { subject: `${first}، رحلتك في مشروع الصفات والسعادة تبدأ الآن`,
       hello: `أهلًا ${first}، أنت الآن عضو في فريق <b>${team}</b>${sup ? ' مع المشرف/ة <b>' + sup + '</b>' : ''}.`,
       what: ['محطات قصيرة ممتعة — كل محطة فيها مهام وموعد تسليم', 'القرآن بصوت الشيخ الحصري، والكلمة تُضاء مع التلاوة، ثم تسمّع بصوتك', 'التحديات الشهرية: لوّن دائرة كل عبادة تؤديها'],
       first: 'ادخل، شاهد الجولة التعريفية القصيرة، ثم ابدأ المحطة الأولى «لماذا هذا المشروع؟».',
@@ -122,7 +126,7 @@ function mail_(u, people, to, tag, asDraft) {
     <p style="margin:0 0 10px"><b>خطوتك الأولى:</b> ${R.first}</p>
     <p style="margin:0 0 10px;font-size:14px;color:${C.mute}"><b style="color:${C.ink}">ثبّته على هاتفك:</b> آيفون — Safari ← زر المشاركة ← «إضافة إلى الشاشة الرئيسية». أندرويد — Chrome ← ⋮ ← «تثبيت التطبيق».</p>
     ${R.note ? `<p style="margin:0 0 10px;font-size:14px;color:${C.mute}">${R.note}</p>` : ''}
-    <p style="margin:14px 0 0;font-size:13px;color:${C.mute}">يمكنك تغيير كلمة المرور من زر 🔒 بعد الدخول. نسيتها؟ اضغط «نسيت كلمة المرور؟» في صفحة الدخول.</p>
+    <p style="margin:14px 0 0;font-size:13px;color:${C.mute}">يمكنك تغيير كلمة المرور من زر القفل أعلى الصفحة بعد الدخول. نسيتها؟ اضغط «نسيت كلمة المرور؟» في صفحة الدخول.</p>
    </div></div>
   <p dir="ltr" style="text-align:center;font-size:12px;color:${C.mute};margin:12px">Qualities · GPIS — sign in at ${APP_URL.replace('https://', '')} with the username and password above.</p></div>`;
   const plain = [String(R.hello).replace(/<[^>]+>/g, ''), '', 'اسم المستخدم: ' + u.username, 'كلمة المرور: ' + u.password, 'رابط الدخول (يملأ بياناتك تلقائيًا): ' + link, '', R.what.map(x => '- ' + x).join('\n'), '', 'خطوتك الأولى: ' + R.first, R.note || ''].join('\n');
