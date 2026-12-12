@@ -68,6 +68,8 @@ async function liveLoad() {
 }
 
 let session; try { session = JSON.parse(localStorage.getItem('q_session') || sessionStorage.getItem('q_session')); } catch {}
+/* sign-in link from the welcome email: #login?u=…&p=… fills the form, then the details are wiped from the address bar */
+let prefill = null; { const m = location.hash.match(/^#login\?(.*)$/); if (m) { const q = new URLSearchParams(m[1]); prefill = { u: q.get('u') || '', p: q.get('p') || '' }; history.replaceState(null, '', location.pathname + location.search); } }
 if (session?.role === 'lead') session = { role: 'owner' };
 const me = () => !session ? null : session.role === 'student' ? db.students.find(s => s.id === session.id) : session.role === 'sup' ? db.sups.find(s => s.id === session.id)
   : session.role === 'principal' ? Q.PRINCIPAL : Q.OWNER;
@@ -177,6 +179,9 @@ function viewLogin() {
     <div class="seg">${DEMO.map(([r, k]) => `<button type="button" data-demo="${r}">${t(k)}</button>`).join('')}</div>
     <div class="row between small" style="margin-top:6px"><button type="button" class="muted row" data-howto>${I('help', 'width=16')} ${t('howTo')}</button><button type="button" class="muted row ${deferredPrompt ? 'pulse' : ''}" data-install>${I('phone', 'width=16')} ${t('install')}</button></div>
   </form></div>`;
+  if (prefill && !session) { const f = $('#lf'); f.u.value = prefill.u; f.p.value = prefill.p; f.k.checked = true;
+    f.insertAdjacentHTML('afterbegin', `<p class="small prefill">${I('check', 'width=16 style="vertical-align:-3px"')} ${tx('أهلًا بك! بياناتك جاهزة — اضغط «دخول».', 'Welcome! Your details are filled in — tap “Sign in”.')}</p>`); $('#lf .btn').focus({ preventScroll: true }); }
+  prefill = null;
   if (LIVE) { $('.seg', root)?.previousElementSibling?.previousElementSibling?.remove(); $('.seg', root)?.previousElementSibling?.remove(); $('.seg', root)?.remove(); }
   $('#lf').onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target), u = f.get('u').trim().toLowerCase(), p = f.get('p');
     if (LIVE) { const btn = $('#lf .btn'); btn.disabled = true; btn.textContent = '…';
