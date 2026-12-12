@@ -329,3 +329,4 @@ main{overflow-wrap:break-word}.flip .f b{white-space:nowrap}
   .adm .strow .badge{width:34px;height:34px;border-radius:10px}.adm .strow .badge svg{width:18px;height:18px}.adm .strow .acts{margin:0}
   .adm .hm{display:none}.adm .card{padding:14px}.adm #ap .grid{gap:12px}
 }
+.prefill{background:var(--g3);color:var(--g);padding:10px 12px;border-radius:12px;font-weight:600}
