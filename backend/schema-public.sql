@@ -42,7 +42,7 @@ create or replace function q_pull(tok uuid) returns json language plpgsql securi
 declare me q_users; mine text[];
 begin
   select * into me from q_who(tok); if me.id is null then return null; end if;
-  select coalesce(array_agg(id), '{}') into mine from q_users where role = 'student' and (me.role in ('owner','principal') or (me.role = 'sup' and sup = me.id) or id = me.id);
+  select coalesce(array_agg(id), '{}') into mine from q_users where role = 'student' and (me.role in ('owner','principal') or (me.role = 'sup' and (sup = me.id or (me.team is not null and team = me.team))) or id = me.id);
   return json_build_object(
     'me', json_build_object('id', me.id, 'role', me.role, 'name', me.name, 'email', me.email),
     'users', (select coalesce(json_agg(json_build_object('id', id, 'username', username, 'email', case when me.role = 'student' and id <> me.id then null else email end,
@@ -64,7 +64,7 @@ begin
   select * into me from q_who(tok); if me.id is null then return false; end if;
   if key = 'content' then ok := me.role = 'owner';
   elsif kind = 'stu' then ok := me.id = target or me.role = 'owner';
-  elsif kind = 'grd' then ok := me.role = 'owner' or (me.role = 'sup' and exists (select 1 from q_users where id = target and sup = me.id));
+  elsif kind = 'grd' then ok := me.role = 'owner' or (me.role = 'sup' and exists (select 1 from q_users where id = target and role = 'student' and (sup = me.id or (me.team is not null and team = me.team))));
   end if;
   if not ok then return false; end if;
   insert into q_state(k, d, updated, by) values (key, data, now(), me.id) on conflict (k) do update set d = excluded.d, updated = now(), by = me.id;
@@ -103,7 +103,7 @@ create or replace function q_rec_get(tok uuid, rid uuid) returns json language p
 declare me q_users; r q_rec; begin
   select * into me from q_who(tok); select * into r from q_rec where id = rid;
   if me.id is null or r.id is null then return null; end if;
-  if not (me.role in ('owner','principal') or me.id = r.sid or exists (select 1 from q_users where id = r.sid and sup = me.id)) then return null; end if;
+  if not (me.role in ('owner','principal') or me.id = r.sid or (me.role = 'sup' and exists (select 1 from q_users where id = r.sid and (sup = me.id or (me.team is not null and team = me.team))))) then return null; end if;
   return json_build_object('name', r.name, 'mime', r.mime, 'data', r.data); end $$;
 
 -- ===== called only by the school's Drive script =====

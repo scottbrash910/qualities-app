@@ -2,7 +2,7 @@
  * Qualities — school Drive helper (Google Apps Script), runs under the project lead's school account.
  *  1) Upload page: students open it from the app (signed in with their @greenlandschool.org account) and pick files.
  *     Files are saved to  01 أعمال الطلاب / <Team> / <Student> / <Station>  and the app is told about them.
- *  2) setupFolders(): creates every student's folder and shares it with that student's supervisor only.
+ *  2) setupFolders(): creates every student's folder and shares it with the supervisors of that student's team only.
  *  3) sendWelcomeEmails(): sends each person their username, password and how to install the app.
  *
  * Deploy → Manage deployments → Edit → New version →  Execute as: Me · Who has access: Anyone within the school (EDU-ORG).
@@ -58,11 +58,12 @@ function setupFolders() {
   const people = roster_(), sups = {}; people.filter(u => u.role === 'sup').forEach(u => sups[u.id] = u);
   const root = DriveApp.getFolderById(FOLDERS.students); let n = 0;
   people.filter(u => u.role === 'student').forEach(s => {
-    const f = path_(root, [TEAMS[s.team] || 'بدون فريق', clean_(s.name)]); const sp = sups[s.sup];
-    if (sp && sp.email && !f.getEditors().some(x => x.getEmail().toLowerCase() === sp.email.toLowerCase())) f.addEditor(sp.email);
+    const f = path_(root, [TEAMS[s.team] || 'بدون فريق', clean_(s.name)]), has = f.getEditors().map(x => x.getEmail().toLowerCase());
+    Object.keys(sups).map(k => sups[k]).filter(sp => sp.id === s.sup || (sp.team && sp.team === s.team)) // every supervisor of the student's team
+      .forEach(sp => { if (sp.email && has.indexOf(sp.email.toLowerCase()) < 0) f.addEditor(sp.email); });
     n++;
   });
-  Logger.log('Folders ready for ' + n + ' students, each shared with its supervisor.');
+  Logger.log('Folders ready for ' + n + ' students, each shared with its team supervisors.');
 }
 
 /* ---------- 3) welcome emails — one per person, written for their role (run sendTestEmails first) ---------- */
@@ -87,7 +88,7 @@ function sendWelcomeEmails() {
 }
 function mail_(u, people, to, tag, asDraft) {
   const first = String(u.name).split(' ')[0], byId = {}; people.forEach(p => byId[p.id] = p);
-  const team = TEAMS[u.team] || '', sup = byId[u.sup] ? byId[u.sup].name : '';
+  const team = TEAMS[u.team] || '', sup = people.filter(p => p.role === 'sup' && (p.id === u.sup || (p.team && p.team === u.team))).map(p => p.name).join(' و ');
   const C = { g: '#126B2E', o: '#F39523', ink: '#17251C', mute: '#6B786F', line: '#E9E1D2', bg: '#F7F4EC' };
   const link = APP_URL + '/#login?u=' + encodeURIComponent(u.username) + '&p=' + encodeURIComponent(u.password);
   const btn = (txt) => `<a href="${link}" style="display:inline-block;background:${C.o};color:#fff;text-decoration:none;font-weight:bold;padding:12px 28px;border-radius:999px">${txt}</a>`;
@@ -99,7 +100,7 @@ function mail_(u, people, to, tag, asDraft) {
       first: 'ادخل، شاهد الجولة التعريفية القصيرة، ثم ابدأ المحطة الأولى «لماذا هذا المشروع؟».',
       note: 'لرفع صورك وفيديوهاتك استخدم حسابك المدرسي على جوجل.' },
     sup: { subject: `أ/ ${first}، مساحتك كمشرف في Qualities جاهزة`,
-      hello: `أهلًا أ/ ${first}، أنت مشرف/ة فريق <b>${team}</b>. طلابك: ${people.filter(p => p.sup === u.id).map(p => String(p.name).split(' ').slice(0, 2).join(' ')).join('، ')}.`,
+      hello: `أهلًا أ/ ${first}، أنت مشرف/ة فريق <b>${team}</b>. طلابك: ${people.filter(p => p.role === 'student' && (p.sup === u.id || (u.team && p.team === u.team))).map(p => String(p.name).split(' ').slice(0, 2).join(' ')).join('، ')}.`,
       what: ['صندوق التسليمات: كل محطة يسلّمها طالب تصلك، والمتأخر عليه علامة', 'تقييم سريع بمعايير مؤشرات الأداء، مع درجة مقترحة', 'لوحتك: الدرجات، الاستماع والتسميع، التحديات، والتقييم الذاتي لكل طالب'],
       first: 'ادخل وافتح «بانتظار التقييم» — ستجد هناك أول تسليمات طلابك.',
       note: 'تمت مشاركة مجلدات طلابك معك على درايف المدرسة، فترى كل ما يرفعونه أولًا بأول.' },
