@@ -25,7 +25,7 @@ Q.live = (() => {
   function snapshot(db) {
     const out = {};
     if (role === 'student') out['stu:' + myId] = stuSlice(db, myId);
-    if (role === 'sup' || role === 'owner') db.students.filter(s => role === 'owner' || s.sup === myId).forEach(s => { out['grd:' + s.id] = grdSlice(db, s.id); });
+    if (role === 'sup' || role === 'owner') db.students.filter(s => { const sp = db.sups.find(x => x.id === myId); return role === 'owner' || s.sup === myId || (sp?.team && s.team === sp.team); }).forEach(s => { out['grd:' + s.id] = grdSlice(db, s.id); });
     if (role === 'owner') { out.content = contentSlice(db); out.roster = roster(db); }
     return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, JSON.stringify(v)]));
   }

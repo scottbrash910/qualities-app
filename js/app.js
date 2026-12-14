@@ -131,8 +131,8 @@ function viewAsPicker() {
   const row = (role, x, sub) => `<button class="pick" data-va="${role}|${x.id}" data-q="${esc((x.name + ' ' + (x.email || '') + ' ' + (sub || '')).toLowerCase())}"><span class="av" style="background:${role === 'student' ? team(x.team)?.color : role === 'sup' ? '#2B7BB9' : '#F39523'}">${esc(initials(x.name))}</span><span class="grow"><b class="small">${esc(x.name)}</b><span class="tiny muted" style="display:block">${esc(sub || '')}</span></span>${chev(16)}</button>`;
   const sec = (title, items) => items.length ? `<div class="pickgrp"><p class="tiny muted">${title}</p>${items.join('')}</div>` : '';
   const html = sec(tx('إدارة المشروع', 'Management'), staff.map(x => row('principal', x, tx('لوحة إدارة المشروع', 'Management dashboard'))))
-    + sec(tx('المشرفون', 'Supervisors'), db.sups.map(x => row('sup', x, [x.team && team(x.team) ? L(team(x.team)) : '', `${N(db.students.filter(s => s.sup === x.id).length)} ${tx('طلاب', 'students')}`].filter(Boolean).join(' · '))))
-    + Q.TEAMS.map(tm => sec(L(tm), db.students.filter(s => s.team === tm.id).map(x => row('student', x, db.sups.find(p => p.id === x.sup)?.name || '')))).join('');
+    + sec(tx('المشرفون', 'Supervisors'), db.sups.map(x => row('sup', x, [x.team && team(x.team) ? L(team(x.team)) : '', `${N(db.students.filter(s => s.sup === x.id || (x.team && s.team === x.team)).length)} ${tx('طلاب', 'students')}`].filter(Boolean).join(' · '))))
+    + Q.TEAMS.map(tm => sec(L(tm), db.students.filter(s => s.team === tm.id).map(x => row('student', x, db.sups.filter(p => p.id === x.sup || (p.team && p.team === x.team)).map(p => p.name).join(' و '))))).join('');
   sheet(`<div class="stack"><div class="row between"><h2>${tx('عرض التطبيق كشخص', 'View the app as someone')}</h2><button class="iconbtn" data-close>${I('x')}</button></div>
     <p class="small muted">${tx('اختر أي شخص لترى التطبيق كما يراه تمامًا. المعاينة للعرض فقط ولا تُغيّر بياناته.', 'Pick anyone to see the app exactly as they do. Preview is read-only and changes nothing.')}</p>
     <input class="input" data-vq placeholder="${t('search')}"><div class="picklist">${html}</div></div>`, sc => {

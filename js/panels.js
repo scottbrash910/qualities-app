@@ -9,7 +9,11 @@ const moodE = ['😔', '😐', '🙂', '😊', '🤩'];
 const fillAyat = (scope) => $$('[data-ayah]', scope).forEach(el => el.dataset.ayah && Q.Quran.fill(el, el.dataset.ayah));
 const avg = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
 const f1 = (v) => N((+v).toFixed(1));
-const students = () => S().role === 'sup' ? D().students.filter(s => s.sup === S().id) : D().students;
+/* a supervisor looks after every student in their team, plus anyone assigned to them directly (co-supervision) */
+const supOf = (sp, s) => !!sp && (s.sup === sp.id || (!!sp.team && s.team === sp.team));
+const supsOf = (s) => D().sups.filter(sp => supOf(sp, s));
+const supNames = (s) => supsOf(s).map(sp => sp.name).join(' و ') || '—';
+const students = () => S().role === 'sup' ? D().students.filter(s => supOf(D().sups.find(x => x.id === S().id), s)) : D().students;
 
 /* ===================== monthly challenges (student) ===================== */
 const chList = () => D().challenges;
@@ -211,7 +215,7 @@ Q.V.viewReview = (subId) => {
       <div class="card scroll"><table class="rt"><thead><tr>${[tx('الطالب', 'Student'), tx('محطات', 'Stations'), t('grades'), tx('استماع', 'Listens'), tx('تسميع', 'Recites'), tx('مراجعة (٧ أيام)', 'Review (7 days)'), t('challenges'), ...rounds().map(r => AR() ? r.ar : r.en)].map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
         ${mine.map(s => { const H2 = [tx('محطات', 'Stations'), t('grades'), tx('استماع', 'Listens'), tx('تسميع', 'Recites'), t('challenges')];
           return `<tr data-sd="${s.id}" style="cursor:pointer"><td data-l="${tx('الطالب', 'Student')}"><b>${esc(s.name)}</b></td><td class="num" data-l="${H2[0]}">${N(D().subs.filter(x => x.sid === s.id && x.status === 'ok').length)}/${N(myStations(s).length)}</td><td class="num" data-l="${H2[1]}">${N(gradeSum(s.id))}</td><td class="num" data-l="${H2[2]}">${N(listensOf(s.id))}</td><td class="num" data-l="${H2[3]}">${N(recitesOf(s.id))}</td><td class="num" data-l="${tx('مراجعة (٧ أيام)', 'Review (7 days)')}">${N(revWeek(s.id))}/${N(7)}</td><td class="num" data-l="${H2[4]}">${c ? pct(chRate(s.id, c)) : '—'}</td>${rounds().map(r => `<td class="num" data-l="${esc(AR() ? r.ar : r.en)}">${saCell(s.id, r.id)}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div></div>`; },
-    st: () => owner ? D().sups.map(p => `<div class="card" style="margin-bottom:12px"><h3>${esc(p.name)}</h3><div class="list">${D().students.filter(s => s.sup === p.id).map(stuLine).join('')}</div></div>`).join('') : `<div class="card"><div class="list">${mine.map(stuLine).join('')}</div></div>`,
+    st: () => owner ? D().sups.map(p => `<div class="card" style="margin-bottom:12px"><h3>${esc(p.name)}</h3><div class="list">${D().students.filter(s => supOf(p, s)).map(stuLine).join('')}</div></div>`).join('') : `<div class="card"><div class="list">${mine.map(stuLine).join('')}</div></div>`,
     gr: () => gradebook(mine),
     lb: () => `<div class="grid g2 m1">${honorCard(mine)}${Q.TEAMS.map(tm => `<div class="card stack"><h3 style="color:${tm.color}">${esc(L(tm))}</h3><div class="hbar"><span class="small">${t('teamProg')}</span><div class="bar"><i style="width:${teamPct(tm.id)}%;background:${tm.color}"></i></div><b class="small">${pct(teamPct(tm.id))}</b></div></div>`).join('')}</div>`,
     ch: () => { if (!c) return `<p class="card muted">${t('empty')}</p>`; const wi = weekOf(c, today() > c.end ? c.end : today());
@@ -222,7 +226,7 @@ Q.V.viewReview = (subId) => {
       ${mine.map(s => `<tr data-sd="${s.id}" style="cursor:pointer"><td data-l="${tx('الطالب', 'Student')}"><b>${esc(s.name)}</b></td><td data-l="${tx('الصفة', 'Virtue')}">${esc(virtue(s.virtue).ar)}</td>${rounds().map(r => `<td class="num" data-l="${esc(AR() ? r.ar : r.en)}">${saCell(s.id, r.id)}</td>`).join('')}</tr>`).join('')}
       <tr><td data-l=""><b>${tx('المتوسط', 'Average')}</b></td><td></td>${rounds().map(r => { const v = mine.map(s => mirrorOf(s.id, r.id)).filter(x => x?.done).map(x => x.total); return `<td class="num" data-l="${esc(AR() ? r.ar : r.en)}"><b>${v.length ? f1(avg(v)) : '—'}</b></td>`; }).join('')}</tr></tbody></table></div></div>`,
     sp: () => `<div class="card"><div class="scroll"><table class="rt"><thead><tr><th>${tx('المشرف', 'Supervisor')}</th><th class="num">${t('students')}</th><th class="num">${t('inbox')}</th><th class="num">${tx('معتمدة', 'Approved')}</th><th class="num">${tx('متوسط الدرجات', 'Avg grade')}</th></tr></thead><tbody>
-      ${D().sups.map(sp => { const sids = D().students.filter(s => s.sup === sp.id).map(s => s.id), ok = D().subs.filter(x => x.status === 'ok' && sids.includes(x.sid));
+      ${D().sups.map(sp => { const sids = D().students.filter(s => supOf(sp, s)).map(s => s.id), ok = D().subs.filter(x => x.status === 'ok' && sids.includes(x.sid));
         return `<tr><td data-l="${tx('المشرف', 'Supervisor')}"><b>${esc(sp.name)}</b></td><td class="num" data-l="${t('students')}">${N(sids.length)}</td><td class="num" data-l="${t('inbox')}">${N(D().subs.filter(x => x.status === 'sub' && sids.includes(x.sid)).length)}</td><td class="num" data-l="${tx('معتمدة', 'Approved')}">${N(ok.length)}</td><td class="num" data-l="${tx('متوسط الدرجات', 'Avg grade')}">${f1(avg(ok.map(x => x.grade || 0)))}</td></tr>`; }).join('')}</tbody></table></div></div>`
   };
   const show = () => { const sv = $('#sv'); sv.innerHTML = (panes[supTab] || panes.in)(); bindHonor(sv, mine);
@@ -366,7 +370,7 @@ function stuSheet(id, after) {
 }
 function supSheet(id, after) {
   const sp = D().sups.find(x => x.id === id); if (!sp) return;
-  const kids = D().students.filter(s => s.sup === sp.id);
+  const kids = D().students.filter(s => supOf(sp, s));
   sheet(`<div class="stack"><h2>${esc(sp.name)}</h2>
     <label class="field"><span>${tx('الاسم', 'Name')}</span><input class="input" data-sn value="${esc(sp.name)}"></label>
     <label class="field"><span>${tx('البريد (حساب جوجل المدرسي)', 'Email (school Google account)')}</span><input class="input" data-se value="${esc(sp.email || '')}" style="direction:ltr" type="email"></label>
@@ -402,21 +406,21 @@ function adminStudents(ap) {
     $$('[data-f]', ap).forEach(sel => sel.onchange = () => { const s = D().students.find(x => x.id === sel.dataset.id); s[sel.dataset.f] = sel.value; save(); log(`Changed ${sel.dataset.f} of ${s.name} → ${sel.value}`); toast('✓'); });
     bindPw(ap, (id) => D().students.find(x => x.id === id), () => rows($('#q').value)); };
   if (PHONE()) { $('.scroll', ap).outerHTML = `<div class="plist" id="pl"></div>`; $('#q', ap).style.maxWidth = 'none';
-    const prow = (q = '') => { $('#pl').innerHTML = D().students.filter(s => s.name.includes(q)).map(s => `<button class="prow" data-ps="${s.id}"><span class="av" style="background:${team(s.team)?.color || 'var(--g)'}">${esc(s.name.trim()[0] || '?')}</span><span class="grow"><b>${esc(s.name)}</b><span class="tiny muted">${esc(L(team(s.team)) || '')} · ${esc(D().sups.find(x => x.id === s.sup)?.name || '—')}</span></span><span class="tiny num">${N(gradeSum(s.id))}</span>${I('chev', 'width=16 class="chv"')}</button>`).join('') || `<p class="tiny muted">${tx('لا نتائج', 'No results')}</p>`;
+    const prow = (q = '') => { $('#pl').innerHTML = D().students.filter(s => s.name.includes(q)).map(s => `<button class="prow" data-ps="${s.id}"><span class="av" style="background:${team(s.team)?.color || 'var(--g)'}">${esc(s.name.trim()[0] || '?')}</span><span class="grow"><b>${esc(s.name)}</b><span class="tiny muted">${esc(L(team(s.team)) || '')} · ${esc(supNames(s))}</span></span><span class="tiny num">${N(gradeSum(s.id))}</span>${I('chev', 'width=16 class="chv"')}</button>`).join('') || `<p class="tiny muted">${tx('لا نتائج', 'No results')}</p>`;
       $$('[data-ps]', ap).forEach(b => b.onclick = () => stuSheet(b.dataset.ps, () => prow($('#q').value))); };
     prow(); $('#q').oninput = (e) => prow(e.target.value);
   } else { rows(); $('#q').oninput = (e) => rows(e.target.value); }
   $('[data-addstu]', ap).onclick = () => addPerson('student', () => adminStudents(ap));
-  $('[data-csv]').onclick = () => { const csv = ['name,grade,team,supervisor,username,password,points', ...D().students.map(s => [s.name, s.grade, L(team(s.team)), D().sups.find(x => x.id === s.sup)?.name, s.user, s.pass, gradeSum(s.id)].join(','))].join('\n');
+  $('[data-csv]').onclick = () => { const csv = ['name,grade,team,supervisor,username,password,points', ...D().students.map(s => [s.name, s.grade, L(team(s.team)), supNames(s), s.user, s.pass, gradeSum(s.id)].join(','))].join('\n');
     navigator.clipboard?.writeText(csv).then(() => toast(t('copied'))).catch(() => {}); log('Copied roster CSV'); };
 }
 function adminSups(ap) {
   const H = [tx('المشرف', 'Supervisor'), tx('البريد (حساب جوجل المدرسي)', 'Email (school Google account)'), t('pass'), t('students')];
   ap.innerHTML = `<div class="card stack"><p class="small muted">${tx('البريد هو ما يُستخدم لتسجيل الدخول ولمشاركة مجلدات درايف الخاصة بطلاب كل مشرف تلقائيًا.', "The email is used to sign in and to share each supervisor's student folders in Drive automatically.")}</p>
-    <div class="scroll"><table class="rt"><thead><tr>${H.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${D().sups.map(sp => `<tr><td data-l="${H[0]}"><input class="input" data-sn="${sp.id}" value="${esc(sp.name)}"></td><td data-l="${H[1]}"><input class="input" data-se="${sp.id}" value="${esc(sp.email)}" style="direction:ltr" type="email"></td><td data-l="${H[2]}">${pwCell(sp, sp.id)}</td><td class="num" data-l="${H[3]}">${N(D().students.filter(s => s.sup === sp.id).length)}</td></tr>`).join('')}
+    <div class="scroll"><table class="rt"><thead><tr>${H.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${D().sups.map(sp => `<tr><td data-l="${H[0]}"><input class="input" data-sn="${sp.id}" value="${esc(sp.name)}"></td><td data-l="${H[1]}"><input class="input" data-se="${sp.id}" value="${esc(sp.email)}" style="direction:ltr" type="email"></td><td data-l="${H[2]}">${pwCell(sp, sp.id)}</td><td class="num" data-l="${H[3]}">${N(D().students.filter(s => supOf(sp, s)).length)}</td></tr>`).join('')}
     <tr><td data-l="${H[0]}"><b>${esc(Q.OWNER.name)}</b> <span class="chip">${tx('المشرف العام', 'Lead supervisor')}</span></td><td data-l="${H[1]}" class="mono">${esc(Q.OWNER.user)}</td><td data-l="${H[2]}"><span class="tiny muted">${tx('أنت', 'You')}</span></td><td class="num" data-l="${H[3]}">${N(D().students.length)}</td></tr></tbody></table></div>
     <button class="btn ghost sm" data-addsup style="align-self:flex-start">${I('plus')} ${tx('أضف مشرفًا', 'Add supervisor')}</button></div>`;
-  if (PHONE()) { $('.scroll', ap).outerHTML = `<div class="plist">${D().sups.map(sp => `<button class="prow" data-pp="${sp.id}"><span class="av" style="background:${team(sp.team)?.color || 'var(--g)'}">${esc(sp.name.replace(/^أ\/\s*/, '').trim()[0] || '?')}</span><span class="grow"><b>${esc(sp.name)}</b><span class="tiny muted" style="direction:ltr;text-align:start">${esc(sp.email || '')}</span></span><span class="tiny num">${N(D().students.filter(s => s.sup === sp.id).length)}</span>${I('chev', 'width=16 class="chv"')}</button>`).join('')}
+  if (PHONE()) { $('.scroll', ap).outerHTML = `<div class="plist">${D().sups.map(sp => `<button class="prow" data-pp="${sp.id}"><span class="av" style="background:${team(sp.team)?.color || 'var(--g)'}">${esc(sp.name.replace(/^أ\/\s*/, '').trim()[0] || '?')}</span><span class="grow"><b>${esc(sp.name)}</b><span class="tiny muted" style="direction:ltr;text-align:start">${esc(sp.email || '')}</span></span><span class="tiny num">${N(D().students.filter(s => supOf(sp, s)).length)}</span>${I('chev', 'width=16 class="chv"')}</button>`).join('')}
       <div class="prow static"><span class="av">${esc(Q.OWNER.name.trim()[0] || '?')}</span><span class="grow"><b>${esc(Q.OWNER.name)}</b><span class="tiny muted">${tx('المشرفة العامة — أنت', 'Lead supervisor — you')}</span></span><span class="tiny num">${N(D().students.length)}</span></div></div>`;
     $$('[data-pp]', ap).forEach(b => b.onclick = () => supSheet(b.dataset.pp, () => adminSups(ap))); $('[data-addsup]').onclick = () => addPerson('sup', () => adminSups(ap)); return; }
   $$('[data-sn]', ap).forEach(el => el.onchange = () => { const sp = D().sups.find(x => x.id === el.dataset.sn); sp.name = el.value.trim() || sp.name; save(); log(`Renamed supervisor ${sp.id}`); toast('✓'); });
@@ -599,7 +603,7 @@ function adminDrive(ap) {
   const rows = [[tx('المجلد الرئيسي', 'Root folder'), F.root, tx('أنت فقط (المالك)', 'You only (owner)')], [tx('٠١ أعمال الطلاب', '01 Student work'), F.students, tx('كل مشرف يرى فريق طلابه فقط', 'each supervisor sees only their students')],
     [tx('٠٢ فيديوهات وملفات المحطات', '02 Station videos & files'), F.stations, tx('للعرض داخل التطبيق', 'viewable inside the app')], [tx('٠٣ التحديات الشهرية', '03 Monthly challenges'), F.challenges, tx('للعرض داخل التطبيق', 'viewable inside the app')],
     [tx('٠٤ التقييم الذاتي', '04 Self-assessment'), F.mirrors, tx('أنت فقط', 'You only')], [tx('٠٥ تقارير وتصديرات', '05 Reports & exports'), F.reports, tx('أنت فقط', 'You only')]];
-  const bySup = D().sups.map(sp => [sp, D().students.filter(s => s.sup === sp.id)]);
+  const bySup = D().sups.map(sp => [sp, D().students.filter(s => supOf(sp, s))]);
   ap.innerHTML = `<div class="grid g2 m1"><div class="card stack"><h3>${tx('الربط بدرايف المدرسة', 'School Drive connection')}</h3>
     <p class="small">${cfg.DRIVE_WEBAPP_URL ? `<span class="chip">${I('check')} ${tx('الرفع متصل', 'Uploads connected')}</span>` : `<span class="chip o">${tx('المجلدات جاهزة — الرفع التلقائي يعمل بعد نشر سكربت المدرسة', 'Folders ready — automatic upload starts once the school script is deployed')}</span>`}</p>
     <div class="list">${rows.map(([n, id, who]) => `<div><span class="badge">${I('drive')}</span><span class="grow"><b class="small">${n}</b><span class="tiny muted" style="display:block">${who}</span></span>${id ? `<a class="btn ghost sm" href="${link(id)}" target="_blank" rel="noopener">${tx('افتح', 'Open')}</a>` : ''}</div>`).join('')}</div>
@@ -611,7 +615,7 @@ function adminDrive(ap) {
     if (D().sups.some(sp => /example|new@/.test(sp.email))) { m.innerHTML = `<span style="color:var(--red)">${tx('أدخل أولًا بريد كل مشرف الحقيقي من تبويب «المشرفون».', 'First enter each supervisor’s real email in the Supervisors tab.')}</span>`; return; }
     if (!Q.api?.live) { m.innerHTML = `<span class="chip o">${tx('وضع العرض', 'Demo')}</span> ${tx('سيعمل هذا الزر فور نشر سكربت المدرسة (خطوة واحدة).', 'This button works as soon as the school script is deployed (one step).')}`; return; }
     m.textContent = tx('جارٍ التطبيق…', 'Applying…');
-    const r = await Q.api.share(D().students.map(s => ({ team: team(s.team).ar, student: s.name, email: D().sups.find(p => p.id === s.sup)?.email })));
+    const r = await Q.api.share(D().students.flatMap(s => supsOf(s).map(p => ({ team: team(s.team).ar, student: s.name, email: p.email }))));
     m.textContent = r?.ok ? tx(`تمت مشاركة ${N(r.count)} مجلد ✓`, `Shared ${r.count} folders ✓`) : tx('تعذّر التطبيق — راجع السكربت.', 'Could not apply — check the script.'); log('Applied Drive permissions'); };
 }
 function adminLibrary(ap) {
