@@ -38,7 +38,10 @@ const pumped = (body: ReadableStream<Uint8Array>, first: string) => { // re-stre
   const rd = body.getReader(); let sent = false;
   return new ReadableStream<Uint8Array>({
     async pull(c) { if (!sent) { sent = true; c.enqueue(enc.encode(first)); return; }
-      try { const { value, done } = await rd.read(); if (done) c.close(); else c.enqueue(value); } catch (e) { c.enqueue(enc.encode(`data: ${JSON.stringify({ qerror: String(e) })}\n\n`)); c.close(); } },
+      let tm = 0; // a silent stream is cut after 25 s so the app can retry instead of waiting forever
+      try { const res = await Promise.race([rd.read(), new Promise<never>((_, no) => { tm = setTimeout(() => no(new Error('stall')), 25000); })]); clearTimeout(tm);
+        if (res.done) c.close(); else c.enqueue(res.value); }
+      catch (e) { clearTimeout(tm); rd.cancel().catch(() => {}); c.enqueue(enc.encode(`data: ${JSON.stringify({ qerror: String((e as Error).message || e) })}\n\n`)); c.close(); } },
     cancel() { rd.cancel().catch(() => {}); } });
 };
 // retrieval: documents are split into short passages; only the passages that match the conversation are sent (keeps every request small and fast)
@@ -65,7 +68,7 @@ function knowledge(kb: { content?: Record<string, unknown>; docs?: { title: stri
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
-    const { tok, messages, contents: raw, search, guide, mode, query } = await req.json(), anon = req.headers.get('apikey') || SB_ANON;
+    const { tok, messages, contents: raw, search, guide, mode, query, lite } = await req.json(), anon = req.headers.get('apikey') || SB_ANON;
     const kb = await fetch(`${SB_URL}/rest/v1/rpc/q_ai_kb`, { method: 'POST', signal: AbortSignal.timeout(10000), headers: { apikey: anon, Authorization: `Bearer ${anon}`, 'content-type': 'application/json' }, body: JSON.stringify({ tok }) }).then(r => r.ok ? r.json() : null).catch(() => null);
     if (!kb) return json({ error: 'not_allowed' }, 403);
     if (!KEY) return json({ error: 'no_key' }, 500);
@@ -82,7 +85,7 @@ Deno.serve(async (req) => {
     const agent = Array.isArray(raw) && raw.length > 0, sys = RULES + (guide ? `\n\nAPP GUIDE (how the project leader uses this app):\n${String(guide).slice(0, 12000)}` : '') + '\n\n' + K.text;
     const first = `data: ${JSON.stringify({ qdocs: K.list })}\n\n`;
     let last = { status: 500, text: 'no model answered' };
-    for (const model of MODELS) for (const tools of (agent ? [false] : search ? [true, false] : [false])) for (let ti = thinkOk[model] ?? 0; ti < THINK.length; ti++) {
+    for (const model of (lite ? [...MODELS].reverse() : MODELS)) for (const tools of (agent ? [false] : search ? [true, false] : [false])) for (let ti = thinkOk[model] ?? 0; ti < THINK.length; ti++) {
       const body = { system_instruction: { parts: [{ text: sys }] }, contents, generationConfig: { temperature: 0.4, ...THINK[ti] }, ...(agent ? { tools: [{ functionDeclarations: TOOLS }] } : tools ? { tools: [{ google_search: {} }] } : {}) };
       let r: Response;
       const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 45000); // give up if Gemini doesn't start answering within 45 s
