@@ -390,13 +390,13 @@ function stuSheet(id, after) {
   const s = D().students.find(x => x.id === id); if (!s) return;
   sheet(`<div class="stack"><div class="row"><span class="av lg" style="background:${team(s.team)?.color || 'var(--g)'}">${esc(s.name.trim()[0] || '?')}</span><div class="grow"><h2>${esc(s.name)}</h2><p class="tiny muted">${esc(s.grade || '')} · ${N(gradeSum(s.id))} ${tx('درجة', 'pts')}</p></div></div>
     <label class="field"><span>${t('team')}</span><select data-f="team" class="sel">${Q.TEAMS.map(tm => `<option value="${tm.id}" ${tm.id === s.team ? 'selected' : ''}>${esc(L(tm))}</option>`).join('')}</select></label>
-    <label class="field"><span>${tx('المشرف', 'Supervisor')}</span><select data-f="sup" class="sel">${D().sups.map(sp => `<option value="${sp.id}" ${sp.id === s.sup ? 'selected' : ''}>${esc(sp.name)}</option>`).join('')}</select></label>
+    <div class="kv"><span class="muted small">${tx('المشرفون (كل مشرفي المجموعة)', 'Supervisors (all of the group’s)')}</span><b class="small" data-supn>${esc(supNames(s))}</b></div>
     <div class="kv"><span class="muted small">${t('user')}</span><b class="mono">${esc(s.user)}</b></div>
     <div class="kv"><span class="muted small">${t('pass')}</span>${pwCell(s, s.id)}</div>
     <button class="btn ghost block" data-ptask>${I('star')} ${tx('أضف مهمة خاصة بهذا الطالب', 'Add a task just for this student')}</button>
     <button class="btn ghost block" data-close>${tx('تم', 'Done')}</button></div>`, sc => {
     $('[data-ptask]', sc).onclick = () => { sc.querySelector('[data-close]')?.click(); editStation(null, 'p:' + s.id); };
-    $$('[data-f]', sc).forEach(sel => sel.onchange = () => { s[sel.dataset.f] = sel.value; save(); log(`Changed ${sel.dataset.f} of ${s.name} → ${sel.value}`); toast('✓'); after(); });
+    $$('[data-f]', sc).forEach(sel => sel.onchange = () => { s[sel.dataset.f] = sel.value; if (sel.dataset.f === 'team') { s.sup = D().sups.find(x => x.team === s.team)?.id || null; const n = $('[data-supn]', sc); if (n) n.textContent = supNames(s); } save(); log(`Changed ${sel.dataset.f} of ${s.name} → ${sel.value}`); toast('✓'); after(); });
     bindPw(sc, (k) => D().students.find(x => x.id === k), after); });
 }
 function supSheet(id, after) {
@@ -419,13 +419,13 @@ function addPerson(kind, after) {
     <label class="field"><span>${tx('الاسم', 'Name')}</span><input class="input" id="an"></label>
     <label class="field"><span>${tx('البريد المدرسي (يصبح اسم المستخدم)', 'School email (becomes the username)')}</span><input class="input" id="ae" type="email" style="direction:ltr"></label>
     <label class="field"><span>${t('team')}</span><select class="sel" id="at">${Q.TEAMS.map(tm => `<option value="${tm.id}">${esc(L(tm))}</option>`).join('')}</select></label>
-    ${kind === 'student' ? `<label class="field"><span>${tx('المشرف', 'Supervisor')}</span><select class="sel" id="as">${D().sups.map(sp => `<option value="${sp.id}">${esc(sp.name)}</option>`).join('')}</select></label>` : ''}
+    ${kind === 'student' ? `<p class="tiny muted">${tx('يتابعه تلقائيًا كل مشرفي المجموعة التي تختارها.', 'All supervisors of the chosen group follow this student automatically.')}</p>` : ''}
     <button class="btn block" data-ok>${t('add')}</button></div>`, sc => {
     $('[data-ok]', sc).onclick = () => { const name = $('#an', sc).value.trim(), email = $('#ae', sc).value.trim().toLowerCase();
       if (!name || !/.+@.+\..+/.test(email)) return toast(tx('اكتب الاسم والبريد', 'Add the name and email'));
       const id = email.split('@')[0]; if ([...D().students, ...D().sups].some(x => x.id === id)) return toast(tx('هذا الحساب موجود', 'This account already exists'));
       const o = { id, name, email, user: id, pass: randPass(), team: $('#at', sc).value };
-      if (kind === 'student') D().students.push({ ...o, sup: $('#as', sc).value, grade: 'MYP4', virtue: 'ihsan', streak: 0, done: [], happyBefore: null, happyNow: null }); else D().sups.push(o);
+      if (kind === 'student') D().students.push({ ...o, sup: D().sups.find(x => x.team === o.team)?.id || null, grade: 'MYP4', virtue: 'ihsan', streak: 0, done: [], happyBefore: null, happyNow: null }); else D().sups.push(o);
       save(); log(`Added ${kind} ${name}`); sc.remove(); toast(tx(`تمت الإضافة — كلمة المرور: ${o.pass}`, `Added — password: ${o.pass}`)); after(); }; });
 }
 function adminStudents(ap) {
@@ -434,9 +434,9 @@ function adminStudents(ap) {
   ap.innerHTML = `${req.length ? `<div class="card stack" style="border:1.5px solid var(--o);margin-bottom:12px"><h3>${I('lock', 'width=18 style="vertical-align:-3px"')} ${tx('طلبات كلمة مرور جديدة', 'Password reset requests')}</h3>${req.map(a => `<p class="small">${esc(a.who)} <span class="tiny muted">${esc(a.at)}</span></p>`).join('')}<p class="tiny muted">${tx('اضغط ↻ بجانب اسم الطالب لإنشاء كلمة مرور جديدة، ثم أرسلها له.', 'Tap ↻ next to the student to create a new password, then send it to them.')}</p></div>` : ''}<div class="card stack"><div class="row wrap"><input class="input grow" id="q" placeholder="${t('search')}" style="max-width:320px"><button class="btn sm" data-addstu>${I('plus')} ${tx('طالب', 'Student')}</button><button class="btn ghost sm" data-csv>${I('copy')} CSV</button></div><div class="scroll"><table class="rt"><thead><tr>${H.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody id="tb"></tbody></table></div></div>`;
   const rows = (q = '') => { $('#tb').innerHTML = D().students.filter(s => s.name.includes(q)).map(s => `<tr><td data-l="${H[0]}"><span><b>${esc(s.name)}</b> <span class="tiny muted">${esc(s.grade)}</span></span></td>
     <td data-l="${H[1]}"><select data-f="team" data-id="${s.id}" class="sel">${Q.TEAMS.map(tm => `<option value="${tm.id}" ${tm.id === s.team ? 'selected' : ''}>${esc(L(tm))}</option>`).join('')}</select></td>
-    <td data-l="${H[2]}"><select data-f="sup" data-id="${s.id}" class="sel">${D().sups.map(sp => `<option value="${sp.id}" ${sp.id === s.sup ? 'selected' : ''}>${esc(sp.name)}</option>`).join('')}</select></td>
+    <td data-l="${H[2]}"><span class="small" data-supn="${s.id}">${esc(supNames(s))}</span></td>
     <td data-l="${H[3]}"><span class="mono">${esc(s.user)}</span></td><td data-l="${H[4]}">${pwCell(s, s.id)}</td><td class="num" data-l="${H[5]}">${N(gradeSum(s.id))}</td></tr>`).join('');
-    $$('[data-f]', ap).forEach(sel => sel.onchange = () => { const s = D().students.find(x => x.id === sel.dataset.id); s[sel.dataset.f] = sel.value; save(); log(`Changed ${sel.dataset.f} of ${s.name} → ${sel.value}`); toast('✓'); });
+    $$('[data-f]', ap).forEach(sel => sel.onchange = () => { const s = D().students.find(x => x.id === sel.dataset.id); s[sel.dataset.f] = sel.value; if (sel.dataset.f === 'team') { s.sup = D().sups.find(x => x.team === s.team)?.id || null; const n = $(`[data-supn="${s.id}"]`, ap); if (n) n.textContent = supNames(s); } save(); log(`Changed ${sel.dataset.f} of ${s.name} → ${sel.value}`); toast('✓'); });
     bindPw(ap, (id) => D().students.find(x => x.id === id), () => rows($('#q').value)); };
   if (PHONE()) { $('.scroll', ap).outerHTML = `<div class="plist" id="pl"></div>`; $('#q', ap).style.maxWidth = 'none';
     const prow = (q = '') => { $('#pl').innerHTML = D().students.filter(s => s.name.includes(q)).map(s => `<button class="prow" data-ps="${s.id}"><span class="av" style="background:${team(s.team)?.color || 'var(--g)'}">${esc(s.name.trim()[0] || '?')}</span><span class="grow"><b>${esc(s.name)}</b><span class="tiny muted">${esc(L(team(s.team)) || '')} · ${esc(supNames(s))}</span></span><span class="tiny num">${N(gradeSum(s.id))}</span>${I('chev', 'width=16 class="chv"')}</button>`).join('') || `<p class="tiny muted">${tx('لا نتائج', 'No results')}</p>`;
@@ -696,5 +696,64 @@ function adminAudit(ap) {
     ${C.LIVE ? '' : `<button class="btn ghost sm" style="margin-top:12px" data-wipe>${tx('إعادة بيانات العرض', 'Reset demo data')}</button>`}`;
   $('[data-wipe]', ap) && ($('[data-wipe]', ap).onclick = () => { C.db = C.seed(); save(); toast('✓'); Q.V.viewAdmin(); });
 }
+/* ---------- the leader's AI agent: actions it can take in the app (read actions run straight away and show a card; changes wait for her tap) ---------- */
+{
+  const norm = (x) => String(x || '').toLowerCase().replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/^أ\/\s*|^ا\/\s*/, '').trim();
+  const pick = (list, q, name) => { const n = norm(q); if (!n) return { err: 'empty' }; const hits = list.filter(x => norm(name(x)).includes(n) || n.split(/\s+/).every(w => norm(name(x)).includes(w)));
+    return hits.length === 1 ? { one: hits[0] } : hits.length ? { many: hits.slice(0, 6).map(name) } : { none: true }; };
+  const groupOf = (q) => { const n = norm(q); if (/مشترك|shared/.test(n)) return { id: 'shared', ar: t('shared') }; return Q.TEAMS.find(tm => tm.id === q || norm(tm.ar) === n || norm(tm.en) === n) || Q.TEAMS.find(tm => norm(tm.ar).includes(n) || norm(tm.en).includes(n) || n.includes(norm(tm.ar))); };
+  const need = (what, r) => r.many ? { error: `more than one ${what} matches`, candidates: r.many } : { error: `no ${what} matches`, known: what === 'student' ? D().students.map(x => x.name) : D().sups.map(x => x.name) };
+  const done = (sid) => D().subs.filter(x => x.sid === sid && x.status === 'ok');
+  const bar = (p, c) => `<div class="bar" style="height:7px"><i style="width:${Math.max(2, p)}%;${c ? 'background:' + c : ''}"></i></div>`;
+  const card = (title, body, ic = 'chart') => `<div class="aicard"><div class="row" style="gap:8px;margin-bottom:8px"><span class="badge sm">${I(ic)}</span><b>${title}</b></div>${body}</div>`;
+  const refresh = () => { if (location.hash.startsWith('#admin')) Q.V.viewAdmin(); };
+  const stationFind = (q, g) => { const tr = g ? groupOf(g)?.id : null, pool = ST().filter(x => !isPersonal(x) && (!tr || x.track === tr)), n = String(q || '').trim();
+    if (/^\d+$/.test(n) && tr) return pool.find(x => x.n === +n); const r = pick(pool, n, x => x.ar); return r.one || (r.many ? { many: r.many } : null); };
+  Q.aiTools = {
+    overview() { const st = D().students, pend = D().subs.filter(x => x.status === 'sub'), tot = st.length * Math.max(1, ST().filter(x => !isPersonal(x) && x.track === 'shared').length);
+      const groups = Q.TEAMS.map(tm => ({ group: tm.ar, color: tm.color, students: st.filter(x => x.team === tm.id).length, supervisors: D().sups.filter(x => x.team === tm.id).map(x => x.name), completion: C.teamPct ? C.teamPct(tm.id) : 0 }));
+      const data = { students: st.length, supervisors: D().sups.length, stationsDone: D().subs.filter(x => x.status === 'ok').length, waitingForReview: pend.length, groups, recent: D().audit.slice(0, 5).map(a => `${a.at} ${a.who}: ${a.what}`) };
+      return { data, card: card(tx('نظرة عامة على المشروع', 'Project overview'), `<div class="aistats"><div><b>${N(st.length)}</b><span>${t('students')}</span></div><div><b>${N(data.stationsDone)}</b><span>${tx('محطة مكتملة', 'stations done')}</span></div><div><b>${N(pend.length)}</b><span>${tx('بانتظار التقييم', 'to review')}</span></div></div>
+        ${groups.map(g => `<div class="ailine"><span class="grow small" style="color:${g.color}"><b>${esc(g.group)}</b> <span class="tiny muted">· ${N(g.students)} ${t('students')}</span></span><span class="tiny">${N(g.completion)}٪</span></div>${bar(g.completion, g.color)}`).join('')}
+        ${pend.length ? `<a class="btn sm" href="#review" style="margin-top:10px">${tx('افتح التقييم', 'Open reviews')}</a>` : ''}`) }; },
+    find_students({ query, group } = {}) { const g = group ? groupOf(group) : null; let list = D().students.filter(x => (!g || x.team === g.id) && (!query || norm(x.name).includes(norm(query))));
+      const total = (s) => myStations(s).length; const data = list.map(s => ({ name: s.name, group: team(s.team)?.ar, done: done(s.id).length, of: total(s), points: gradeSum(s.id) }));
+      return { data, card: card(`${tx('الطلاب', 'Students')} (${N(list.length)})`, list.map(s => { const d = done(s.id).length, of = total(s); return `<div class="ailine"><span class="av" style="width:28px;height:28px;font-size:12px;background:${team(s.team)?.color}">${esc(initials(s.name))}</span><span class="grow small"><b>${esc(s.name)}</b><span class="tiny muted" style="display:block">${esc(L(team(s.team)) || '')} · ${N(d)}/${N(of)} · ${N(gradeSum(s.id))} ${tx('درجة', 'pts')}</span></span></div>`; }).join('') || `<p class="small muted">${tx('لا نتائج', 'No results')}</p>`, 'users') }; },
+    student_progress({ student }) { const r = pick(D().students, student, x => x.name); if (!r.one) return { data: need('student', r) }; const s = r.one, st = myStations(s);
+      const rows = st.map(x => ({ station: `${x.n}. ${x.ar}`, personal: isPersonal(x), status: subOf(s.id, x.id)?.status || 'not started', grade: subOf(s.id, x.id)?.grade ?? null }));
+      const mood = D().moods.filter(m => m.sid === s.id).at(-1), files = D().files.filter(f => f.sid === s.id).length, d = done(s.id).length;
+      const data = { name: s.name, group: team(s.team)?.ar, supervisors: D().sups.filter(p => p.team === s.team || p.id === s.sup).map(p => p.name), points: gradeSum(s.id), done: d, of: st.length, files, lastMood: mood?.v ?? null, stations: rows };
+      const lab = { ok: tx('مكتملة', 'done'), sub: tx('بانتظار التقييم', 'waiting'), back: tx('أُعيدت', 'sent back'), 'not started': tx('لم تبدأ', 'not started') };
+      return { data, card: card(esc(s.name), `<p class="tiny muted">${esc(L(team(s.team)) || '')} · ${esc(data.supervisors.join(' و '))}</p><div class="aistats"><div><b>${N(d)}/${N(st.length)}</b><span>${tx('محطات', 'stations')}</span></div><div><b>${N(data.points)}</b><span>${tx('درجة', 'points')}</span></div><div><b>${N(files)}</b><span>${tx('ملفات', 'files')}</span></div></div>${bar(st.length ? d / st.length * 100 : 0, team(s.team)?.color)}
+        <div style="margin-top:8px">${rows.map(x => `<div class="ailine"><span class="grow tiny">${x.personal ? '⭐ ' : ''}${esc(x.station)}</span><span class="chip ${x.status === 'ok' ? '' : x.status === 'sub' ? 'blue' : 'gray'}" style="font-size:11px">${lab[x.status] || esc(x.status)}${x.grade != null ? ' · ' + N(x.grade) : ''}</span></div>`).join('')}</div>`, 'users') }; },
+    list_stations({ group } = {}) { const g = group ? groupOf(group) : null, list = ST().filter(x => !isPersonal(x) && (!g || x.track === g.id));
+      const data = list.map(x => ({ track: x.track === 'shared' ? 'shared' : team(x.track)?.ar, n: x.n, title: x.ar, opens: x.opens || null, due: x.due || null }));
+      return { data, card: card(`${tx('المحطات', 'Stations')}${g ? ' · ' + esc(g.ar) : ''}`, list.map(x => `<div class="ailine"><span class="grow tiny"><b>${N(x.n)}.</b> ${esc(x.ar)}${g ? '' : ` <span class="muted">· ${esc(x.track === 'shared' ? t('shared') : L(team(x.track)) || '')}</span>`}</span><span class="tiny muted">${x.opens ? Q.date(x.opens) : '—'} → ${x.due ? Q.date(x.due) : '—'}</span></div>`).join(''), 'map') }; },
+    pending_reviews() { const p = D().subs.filter(x => x.status === 'sub'); const data = p.map(x => ({ student: D().students.find(s => s.id === x.sid)?.name, station: station(x.st)?.ar, at: x.at, late: x.late || 0 }));
+      return { data, card: card(`${tx('بانتظار التقييم', 'Waiting for review')} (${N(p.length)})`, p.map(x => `<a class="ailine" href="#review-${x.id}"><span class="grow tiny"><b>${esc(D().students.find(s => s.id === x.sid)?.name || '')}</b> · ${esc(station(x.st)?.ar || '')}</span>${chev(14)}</a>`).join('') || `<p class="small muted">${tx('لا يوجد شيء بانتظارك ✨', 'Nothing waiting ✨')}</p>`, 'inbox') }; },
+    add_personal_task({ student, title, instructions, due, points, upload }) { const r = pick(D().students, student, x => x.name); if (!r.one) return { data: need('student', r) }; const s = r.one;
+      return { confirm: { title: tx('مهمة خاصة جديدة', 'New personal task'), lines: [[tx('الطالب', 'Student'), s.name], [tx('العنوان', 'Title'), title], [tx('المطلوب', 'Instructions'), instructions], ...(due ? [[tx('الموعد', 'Due'), Q.date(due)]] : []), [tx('الدرجة', 'Points'), N(points || 10)], ...(upload ? [[tx('رفع ملف', 'Upload'), '✓']] : [])],
+        apply() { const id = 'c' + Date.now().toString(36), tr = 'p:' + s.id; ST().push({ id, track: tr, n: trackSt(tr).length + 1, ar: title, en: '', icon: 'star', opens: '', due: due || '', points: +points || 10, forceOpen: false, goalsAr: [], steps: [{ t: 'text', ar: instructions, minWords: 30 }, ...(upload ? [{ t: 'upload', ar: tx('ارفع عملك هنا (صورة أو ملف)', 'Upload your work here') }] : [])] });
+          save(); log(`AI assistant: personal task "${title}" for ${s.name}`); refresh(); return { ok: true, student: s.name, task: title }; } } }; },
+    move_student({ student, group }) { const r = pick(D().students, student, x => x.name); if (!r.one) return { data: need('student', r) }; const s = r.one, g = groupOf(group); if (!g || g.id === 'shared') return { data: { error: 'no such group', groups: Q.TEAMS.map(x => x.ar) } };
+      return { confirm: { title: tx('نقل طالب', 'Move a student'), lines: [[tx('الطالب', 'Student'), s.name], [tx('من', 'From'), L(team(s.team)) || '—'], [tx('إلى', 'To'), L(g)]],
+        apply() { s.team = g.id; s.sup = D().sups.find(x => x.team === g.id)?.id || null; save(); log(`AI assistant: moved ${s.name} → ${g.id}`); refresh(); return { ok: true }; } } }; },
+    move_supervisor({ supervisor, group }) { const r = pick(D().sups, supervisor, x => x.name); if (!r.one) return { data: need('supervisor', r) }; const sp = r.one, g = groupOf(group); if (!g || g.id === 'shared') return { data: { error: 'no such group', groups: Q.TEAMS.map(x => x.ar) } };
+      return { confirm: { title: tx('نقل مشرف', 'Move a supervisor'), lines: [[tx('المشرف', 'Supervisor'), sp.name], [tx('من', 'From'), L(team(sp.team)) || '—'], [tx('إلى', 'To'), L(g)]],
+        apply() { sp.team = g.id; D().students.filter(x => x.sup === sp.id && x.team !== g.id).forEach(x => { x.sup = D().sups.find(y => y.team === x.team && y.id !== sp.id)?.id || null; }); save(); log(`AI assistant: moved supervisor ${sp.name} → ${g.id}`); refresh(); return { ok: true }; } } }; },
+    set_station_dates({ station: q, group, opens, due }) { const x = stationFind(q, group); if (!x || x.many) return { data: { error: x?.many ? 'more than one station matches' : 'no station matches', candidates: x?.many, hint: 'give the group and station number' } };
+      return { confirm: { title: tx('مواعيد المحطة', 'Station dates'), lines: [[tx('المحطة', 'Station'), `${N(x.n)}. ${x.ar}`], [tx('المسار', 'Track'), x.track === 'shared' ? t('shared') : L(team(x.track))], ...(opens ? [[tx('تفتح', 'Opens'), Q.date(opens)]] : []), ...(due ? [[tx('التسليم', 'Due'), Q.date(due)]] : [])],
+        apply() { if (opens) x.opens = opens; if (due) x.due = due; save(); log(`AI assistant: dates of station ${x.ar}`); refresh(); return { ok: true }; } } }; },
+    add_group({ name, english }) { return { confirm: { title: tx('مجموعة جديدة', 'New group'), lines: [[tx('الاسم', 'Name'), name], ...(english ? [['English', english]] : [])],
+      apply() { const cols = ['#7B5EA7', '#2E9E83', '#D9534F', '#5B8DEF', '#C27C0E']; Q.TEAMS.push({ id: 'g' + Date.now().toString(36), ar: name, en: english || name, color: cols[Q.TEAMS.length % cols.length], icon: 'users', focusAr: '', focusEn: '', missionAr: '', missionEn: '' }); D().teams = structuredClone(Q.TEAMS); save(); log(`AI assistant: added group ${name}`); refresh(); return { ok: true }; } } }; },
+    rename_group({ group, name }) { const g = groupOf(group); if (!g || g.id === 'shared') return { data: { error: 'no such group', groups: Q.TEAMS.map(x => x.ar) } };
+      return { confirm: { title: tx('إعادة تسمية مجموعة', 'Rename a group'), lines: [[tx('الحالي', 'Now'), g.ar], [tx('الجديد', 'New'), name]], apply() { g.ar = name; D().teams = structuredClone(Q.TEAMS); save(); log(`AI assistant: renamed group ${g.id}`); refresh(); return { ok: true }; } } }; },
+    open_page({ page }) { const names = { students: t('students'), teams: tx('المجموعات', 'Groups'), supervisors: t('supervisors'), stations: t('stations'), ayat: t('ayat'), criteria: tx('معايير التقييم', 'Criteria'), challenges: tx('التحديات', 'Challenges'), mirrors: tx('التقييم الذاتي', 'Self-assessment'), library: t('library'), review: t('inbox'), dash: tx('اللوحة', 'Dashboard') };
+      return { data: { ok: true }, card: `<button class="btn sm" data-aiopen="${esc(page)}">${I('chev', 'width=14')} ${tx('افتح', 'Open')} ${esc(names[page] || page)}</button>` }; },
+  };
+  Q.openAdminTab = (tab) => { if (tab === 'review' || tab === 'dash') { go(tab); return; } adminTab = tab; adminHub = false; if (location.hash === '#admin') Q.V.viewAdmin(); else go('admin'); };
+  Q.aiGuide = () => C.helpText ? C.helpText('owner') : '';
+}
+
 }
 Q.boot();

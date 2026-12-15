@@ -117,6 +117,8 @@ function sheet(html, onMount, wide) {
   document.body.append(s); onMount && onMount(s); return s;
 }
 /* ---------------- project leader's AI assistant (Gemini via the "ai" edge function) ---------------- */
+const cite = (html, docs = []) => html.replace(/\[(P|D\d+)(?:\s*[,،]\s*(?:P|D\d+))*\]/g, (m) => m.slice(1, -1).split(/\s*[,،]\s*/).map(id => { const d = docs.find(x => x.id === id);
+  return id === 'P' ? `<span class="cite" title="${tx('من محتوى المنصة', 'From the app content')}">${tx('المنصة', 'App')}</span>` : d ? (d.url ? `<a class="cite" href="${esc(d.url)}" target="_blank" rel="noopener" title="${esc(d.title)}">${esc(id.slice(1))}</a>` : `<span class="cite" title="${esc(d.title)}">${esc(id.slice(1))}</span>`) : ''; }).join(''));
 const mdLite = (src) => { // small, safe markdown: everything is escaped first
   const blocks = String(src).split(/```/); return blocks.map((b, i) => i % 2 ? `<pre><code>${esc(b.replace(/^[a-z]*\n/, ''))}</code></pre>` : esc(b)
     .replace(/^### (.*)$/gm, '<h4>$1</h4>').replace(/^## (.*)$/gm, '<h3>$1</h3>').replace(/^# (.*)$/gm, '<h3>$1</h3>')
@@ -126,44 +128,67 @@ const mdLite = (src) => { // small, safe markdown: everything is escaped first
     .replace(/^(?:\d+[.)] .*(?:\n|$))+/gm, m => `<ol>${m.trim().split('\n').map(l => `<li>${l.replace(/^\d+[.)] /, '')}</li>`).join('')}</ol>`)
     .split(/\n{2,}/).map(p => /^<(h\d|ul|ol|pre)/.test(p.trim()) ? p : `<p>${p.replace(/\n/g, '<br>')}</p>`).join('')).join('');
 };
-const aiContext = () => [`Today: ${iso(Q.TODAY)}`, `Groups: ${Q.TEAMS.map(tm => `${tm.ar} (${db.students.filter(x => x.team === tm.id).length} students, ${db.sups.filter(x => x.team === tm.id).length} supervisors)`).join('; ')}`,
-  `Shared stations: ${sharedSt().map(x => `${x.n}. ${x.ar}${x.due ? ' (due ' + x.due + ')' : ''}`).join(' | ')}`,
-  ...Q.TEAMS.map(tm => `${tm.ar} stations: ${trackSt(tm.id).map(x => `${x.n}. ${x.ar}`).join(' | ') || '—'}`), `Virtues: ${Q.VIRTUES.map(v => v.ar).join('، ')}`].join('\n');
 function aiBox() {
-  const KEYH = 'q_ai_chat'; let hist = []; try { hist = JSON.parse(localStorage.getItem(KEYH)) || []; } catch {}
-  let search = localStorage.getItem('q_ai_search') !== '0', busy = null;
-  const chips = [[tx('اشرح لي', 'Explain'), tx('اشرح لي ببساطة: ', 'Explain simply: ')], [tx('أفكار', 'Ideas'), tx('أعطني ٥ أفكار مبتكرة لـ ', 'Give me 5 creative ideas for ')], [tx('ابحث', 'Search'), tx('ابحث وأخبرني بأحدث المعلومات عن ', 'Search and tell me the latest on ')], [tx('صياغة', 'Write'), tx('اكتب لي رسالة قصيرة ودودة إلى ', 'Write a short friendly message to ')], [tx('نشاط لمحطة', 'Station activity'), tx('اقترح نشاطًا تفاعليًا لمحطة عن صفة ', 'Suggest an interactive station activity about the virtue of ')]];
-  const sc = sheet(`<div class="aibox"><div class="row between aihead"><div class="row" style="gap:10px"><span class="badge sm aibadge">${I('sparkle')}</span><div><b>${tx('المساعد الذكي', 'AI assistant')}</b><div class="tiny muted">${tx('ابحث، افهم، وفكّر بصوت عالٍ', 'Search, understand, brainstorm')}</div></div></div>
-    <div class="row" style="gap:6px"><button class="iconbtn" data-ainew title="${tx('محادثة جديدة', 'New chat')}" aria-label="${tx('محادثة جديدة', 'New chat')}">${I('refresh')}</button><button class="iconbtn" data-close aria-label="close">${I('x')}</button></div></div>
+  const KEYH = 'q_ai_chat2'; let hist = []; try { hist = JSON.parse(localStorage.getItem(KEYH)) || []; } catch {}
+  let busy = null; const waits = {};
+  const chips = [[tx('نظرة عامة', 'Overview'), tx('أعطني نظرة عامة على المشروع الآن', 'Give me an overview of the project right now')], [tx('بانتظار التقييم', 'To review'), tx('ما الأعمال التي تنتظر التقييم؟', 'What work is waiting for review?')], [tx('مهمة لطالب', 'Task for a student'), tx('أضف مهمة خاصة للطالب ', 'Add a personal task for the student ')], [tx('مواعيد المحطات', 'Station dates'), tx('اعرض لي مواعيد المحطات', 'Show me the station dates')], [tx('أفكار', 'Ideas'), tx('اقترح ٥ أنشطة تفاعلية لصفة ', 'Suggest 5 interactive activities for the virtue of ')], [tx('من الوثائق', 'From the documents'), tx('ما مراحل رحلة القيم حسب سياسة برنامج القيم؟', 'What are the stages of the values journey in the values programme policy?')]];
+  const sc = sheet(`<div class="aibox"><div class="row between aihead"><div class="row" style="gap:10px"><span class="badge sm aibadge">${I('sparkle')}</span><div><b>${tx('المساعد الذكي', 'AI assistant')}</b><div class="tiny muted">${tx('يعرض بيانات المنصة، ينفّذ ما تطلب بعد تأكيدك، ويذكر المصدر', 'Shows app data, does things after you confirm, cites sources')}</div></div></div>
+    <div class="row" style="gap:6px">${Q.api.drive ? `<a class="iconbtn" href="${esc(window.QCONFIG.DRIVE_WEBAPP_URL)}?kb=1" target="_blank" rel="noopener" title="${tx('تحديث مصادر المساعد من درايف', 'Refresh the assistant’s sources from Drive')}" aria-label="${tx('تحديث مصادر المساعد', 'Refresh sources')}">${I('book')}</a>` : ''}<button class="iconbtn" data-ainew title="${tx('محادثة جديدة', 'New chat')}" aria-label="${tx('محادثة جديدة', 'New chat')}">${I('refresh')}</button><button class="iconbtn" data-close aria-label="close">${I('x')}</button></div></div>
     <div class="aimsgs" id="aim"></div>
     <div class="aichips" id="aic">${chips.map(([l, p]) => `<button class="chip" data-aip="${esc(p)}">${l}</button>`).join('')}</div>
-    <form class="aiform" id="aif"><button type="button" class="iconbtn aiweb ${search ? 'on' : ''}" data-aiweb title="${tx('البحث في الإنترنت', 'Web search')}" aria-label="${tx('البحث في الإنترنت', 'Web search')}">${I('globe')}</button>
-      <textarea id="aiq" rows="1" dir="auto" placeholder="${tx('اسأل أي شيء…', 'Ask anything…')}"></textarea><button class="btn aisend" id="ais" aria-label="${tx('إرسال', 'Send')}">${I('send')}</button></form>
-    <p class="tiny muted aifoot">${tx('يعمل بـ Gemini من جوجل (مجاني). لا تكتب بيانات شخصية للطلاب. قد يخطئ أحيانًا — راجع المهم.', 'Powered by Google Gemini (free). Don’t paste students’ personal data. It can make mistakes — check what matters.')}</p></div>`, null, true);
+    <form class="aiform" id="aif"><textarea id="aiq" rows="1" dir="auto" placeholder="${tx('اسأل أو اطلب: «أضف مهمة لأروى…»', 'Ask or tell me: “Add a task for…”')}"></textarea><button class="btn aisend" id="ais" aria-label="${tx('إرسال', 'Send')}">${I('send')}</button></form>
+    <p class="tiny muted aifoot">${tx('يعمل بـ Gemini من جوجل (مجاني). لا يغيّر شيئًا دون تأكيدك. قد يخطئ أحيانًا — راجع المهم.', 'Powered by Google Gemini (free). Changes nothing without your OK. It can make mistakes — check what matters.')}</p></div>`, null, true);
   sc.querySelector('.sheet').classList.add('aisheet');
   const box = $('#aim', sc), q = $('#aiq', sc), btn = $('#ais', sc);
-  const persist = () => { try { localStorage.setItem(KEYH, JSON.stringify(hist.slice(-40))); } catch {} };
-  const bubble = (m) => `<div class="aimsg ${m.role}"><div class="aibub" dir="auto">${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : (m.text ? mdLite(m.text) : '<span class="aidots"><i></i><i></i><i></i></span>')}${m.sources?.length ? `<div class="aisrc">${m.sources.slice(0, 5).map((x, i) => `<a href="${esc(x.uri)}" target="_blank" rel="noopener">${N(i + 1)}. ${esc(x.title)}</a>`).join('')}</div>` : ''}${m.err ? `<p class="aierr">${esc(m.err)}</p>` : ''}</div>${m.role === 'model' && m.text && !m.live ? `<button class="aicopy" data-aicopy="${hist.indexOf(m)}">${tx('نسخ', 'Copy')}</button>` : ''}</div>`;
-  const draw = () => { box.innerHTML = hist.length ? hist.map(bubble).join('') : `<div class="aiempty">${I('sparkle', 'width=30')}<p>${tx('أهلًا! اسألني عن أي شيء — أبحث لك، أشرح، أو نفكّر معًا في أفكار للمشروع.', 'Hi! Ask me anything — I can search, explain, or brainstorm ideas for the project with you.')}</p></div>`;
+  const persist = () => { let h = hist.slice(-40); const k = h.findIndex(x => x.role === 'user' && x.parts?.[0]?.text); h = k > 0 ? h.slice(k) : h; try { localStorage.setItem(KEYH, JSON.stringify(h)); } catch {} };
+  const used = (m) => (m.docs || []).filter(d => new RegExp('\\b' + d.id + '\\b').test(m.text || ''));
+  const textOf = (m) => (m.parts || []).filter(p => typeof p.text === 'string').map(p => p.text).join('');
+  const bubble = (m, idx) => { if (m.role === 'user') { const tt = textOf(m); return tt ? `<div class="aimsg user"><div class="aibub" dir="auto">${esc(tt).replace(/\n/g, '<br>')}</div></div>` : ''; }
+    const tt = textOf(m), cards = (m.ui || []).join('');
+    return `<div class="aimsg model">${tt || (!cards && !m.err) ? `<div class="aibub" dir="auto">${tt ? cite(mdLite(tt), m.docs) : '<span class="aidots"><i></i><i></i><i></i></span>'}${used({ ...m, text: tt }).length ? `<div class="aisrc"><b>${tx('من مصادر المشروع', 'From the project sources')}</b>${used({ ...m, text: tt }).map(d => d.url ? `<a href="${esc(d.url)}" target="_blank" rel="noopener"><span class="cite">${esc(d.id.slice(1))}</span> ${esc(d.title)}</a>` : `<span><span class="cite">${esc(d.id.slice(1))}</span> ${esc(d.title)}</span>`).join('')}</div>` : ''}</div>` : ''}${cards}${m.err ? `<p class="aierr">${esc(m.err)}</p>` : ''}${tt && !m.live ? `<button class="aicopy" data-aicopy="${idx}">${tx('نسخ', 'Copy')}</button>` : ''}</div>`; };
+  const draw = () => { box.innerHTML = hist.length ? hist.map(bubble).join('') : `<div class="aiempty">${I('sparkle', 'width=30')}<p>${tx('أهلًا! اسألني عن المشروع أو اطلب مني أن أفعل شيئًا: «كيف حال طلاب سفراء الإحسان؟»، «أضف مهمة خاصة لأروى عن مقابلة جدتها»، «اعرض مواعيد المحطات». أعرض لك البيانات، وأنفّذ التغييرات بعد موافقتك، وأجيب من مصادر المشروع مع ذكر المصدر.', 'Hi! Ask about the project or tell me to do something: “How are the Ambassadors doing?”, “Add a personal task for Arwa”, “Show the station dates”. I show the data, make changes after you OK them, and answer from the project sources with citations.')}</p></div>`;
     $('#aic', sc).style.display = hist.length ? 'none' : ''; box.scrollTop = box.scrollHeight;
-    $$('[data-aicopy]', sc).forEach(b => b.onclick = () => navigator.clipboard?.writeText(hist[+b.dataset.aicopy].text).then(() => toast(t('copied')))); };
+    $$('[data-aicopy]', sc).forEach(b => b.onclick = () => navigator.clipboard?.writeText(textOf(hist[+b.dataset.aicopy])).then(() => toast(t('copied'))));
+    $$('[data-aiok],[data-aino]', sc).forEach(b => b.onclick = () => { const id = b.dataset.aiok || b.dataset.aino; waits[id]?.(!!b.dataset.aiok); });
+    $$('[data-aiopen]', sc).forEach(b => b.onclick = () => { sc.remove(); Q.openAdminTab?.(b.dataset.aiopen); }); };
   const grow = () => { q.style.height = 'auto'; q.style.height = Math.min(q.scrollHeight, 140) + 'px'; };
   const setBusy = (b) => { busy = b; btn.innerHTML = b ? I('x') : I('send'); btn.setAttribute('aria-label', b ? tx('إيقاف', 'Stop') : tx('إرسال', 'Send')); };
+  const confirmCard = (id, c, state) => `<div class="aicard aiconfirm ${state || ''}"><div class="row" style="gap:8px;margin-bottom:8px"><span class="badge sm">${I(state === 'done' ? 'check' : 'pen')}</span><b>${esc(c.title)}</b></div>${c.lines.map(([k, v]) => `<div class="ailine"><span class="tiny muted" style="min-width:70px">${esc(k)}</span><span class="grow small">${esc(String(v))}</span></div>`).join('')}
+    ${state === 'done' ? `<p class="small" style="color:var(--g);margin:8px 0 0">✓ ${tx('تم التنفيذ', 'Done')}</p>` : state === 'no' ? `<p class="small muted" style="margin:8px 0 0">${tx('أُلغي — لم يتغيّر شيء', 'Cancelled — nothing changed')}</p>` : `<div class="row" style="gap:8px;margin-top:10px"><button class="btn sm" data-aiok="${id}">${I('check', 'width=14')} ${tx('نفّذ', 'Do it')}</button><button class="btn ghost sm" data-aino="${id}">${tx('إلغاء', 'Cancel')}</button></div>`}</div>`;
+  async function runCall(call, m) { const fn = Q.aiTools?.[call.name], args = call.args || {};
+    if (call.name === 'web_search') { const r = await Q.api.aiSearch(args.query || ''); if (r.sources?.length) m.ui.push(`<div class="aicard"><div class="aisrc" style="border:0;margin:0;padding:0"><b>${tx('بحث في الإنترنت', 'Web search')}: ${esc(args.query || '')}</b>${r.sources.slice(0, 5).map((x, i) => `<a href="${esc(x.uri)}" target="_blank" rel="noopener">${N(i + 1)}. ${esc(x.title)}</a>`).join('')}</div></div>`); return r; }
+    if (!fn) return { error: 'unknown tool' };
+    let res; try { res = fn(args); } catch (e) { return { error: String(e.message || e) }; }
+    if (res.card) m.ui.push(res.card);
+    if (!res.confirm) return res.data ?? { ok: true };
+    const id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), at = m.ui.length; m.ui.push(confirmCard(id, res.confirm)); draw();
+    const yes = await new Promise(r => { waits[id] = r; }); delete waits[id];
+    let out = { ok: false, cancelled: true }; if (yes) { try { out = res.confirm.apply(); } catch (e) { out = { ok: false, error: String(e.message || e) }; } }
+    m.ui[at] = confirmCard(id, res.confirm, yes && out.ok ? 'done' : 'no'); draw(); return out; }
   async function ask(text) {
     if (!text.trim() || busy) return; if (!LIVE) return toast(tx('المساعد يعمل في النسخة الحقيقية فقط', 'The assistant works in the live app only'));
-    hist.push({ role: 'user', text: text.trim() }); const m = { role: 'model', text: '', live: true }; hist.push(m); q.value = ''; grow(); draw();
-    const ctl = new AbortController(); setBusy(ctl); let last = 0;
-    try { await Q.api.ai({ messages: hist.filter(x => x !== m && x.text).map(x => ({ role: x.role, text: x.text })), search, context: aiContext(), signal: ctl.signal }, (txt, src) => { m.text = txt; m.sources = src; if (Date.now() - last > 60) { last = Date.now(); draw(); } });
-      if (!m.text) m.err = tx('لم يصل رد. جرّب مرة أخرى.', 'No answer came back. Try again.'); }
-    catch (e) { if (e.name !== 'AbortError') m.err = e.message === 'no_key' ? tx('المساعد لم يُفعَّل بعد — ينقصه مفتاح Gemini.', 'The assistant isn’t switched on yet — the Gemini key is missing.') : e.status === 429 ? tx('وصلنا للحد المجاني مؤقتًا. انتظر دقيقة ثم أعد المحاولة.', 'Free limit reached for now. Wait a minute and try again.') : e.message === 'not_allowed' ? tx('المساعد متاح لقائد المشروع فقط.', 'Only the project leader can use the assistant.') : tx('تعذّر الاتصال بالمساعد. تحقق من الإنترنت وحاول مرة أخرى.', 'Couldn’t reach the assistant. Check the internet and try again.'); }
-    delete m.live; setBusy(null); persist(); draw();
+    hist.push({ role: 'user', parts: [{ text: text.trim() }] }); q.value = ''; grow();
+    const ctl = new AbortController(); setBusy(ctl);
+    try {
+      for (let step = 0; step < 6; step++) {
+        const m = { role: 'model', parts: [], ui: [], live: true }; hist.push(m); draw(); let last = 0;
+        const r = await Q.api.ai({ contents: hist.filter(x => x !== m && x.parts?.length).map(x => ({ role: x.role, parts: x.parts })), guide: Q.aiGuide?.() || '', signal: ctl.signal },
+          (txt, docs) => { m.parts = [{ text: txt }]; m.docs = docs; if (Date.now() - last > 50) { last = Date.now(); draw(); } });
+        m.parts = r.parts; m.docs = r.docs; delete m.live;
+        if (!r.calls.length) { if (!r.text) m.err = tx('لم يصل رد. جرّب مرة أخرى.', 'No answer came back. Try again.'); break; }
+        const responses = []; for (const c of r.calls) responses.push({ functionResponse: { name: c.name, response: { result: await runCall(c, m) } } });
+        hist.push({ role: 'user', parts: responses }); draw();
+      }
+    } catch (e) { const m = hist.at(-1)?.role === 'model' ? hist.at(-1) : (hist.push({ role: 'model', parts: [], ui: [] }), hist.at(-1)); delete m.live;
+      if (e.name !== 'AbortError') m.err = e.message === 'no_key' ? tx('المساعد لم يُفعَّل بعد — ينقصه مفتاح Gemini.', 'The assistant isn’t switched on yet — the Gemini key is missing.') : e.status === 429 ? tx('وصلنا للحد المجاني مؤقتًا. انتظر دقيقة ثم أعد المحاولة.', 'Free limit reached for now. Wait a minute and try again.') : e.message === 'not_allowed' ? tx('المساعد متاح لقائد المشروع فقط.', 'Only the project leader can use the assistant.') : tx('تعذّر الاتصال بالمساعد. تحقق من الإنترنت وحاول مرة أخرى.', 'Couldn’t reach the assistant. Check the internet and try again.'); }
+    hist = hist.filter(x => !(x.role === 'model' && !x.parts?.length && !x.ui?.length && !x.err));
+    setBusy(null); persist(); draw();
   }
-  $('#aif', sc).onsubmit = (e) => { e.preventDefault(); if (busy) { busy.abort(); return; } ask(q.value); };
+  $('#aif', sc).onsubmit = (e) => { e.preventDefault(); if (busy) { busy.abort(); Object.values(waits).forEach(w => w(false)); return; } ask(q.value); };
   q.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#aif', sc).requestSubmit(); } };
   q.oninput = grow;
   $$('[data-aip]', sc).forEach(b => b.onclick = () => { q.value = b.dataset.aip; grow(); q.focus(); q.setSelectionRange(q.value.length, q.value.length); });
-  $('[data-aiweb]', sc).onclick = (e) => { search = !search; localStorage.setItem('q_ai_search', search ? '1' : '0'); e.currentTarget.classList.toggle('on', search); toast(search ? tx('البحث في الإنترنت: مُفعّل', 'Web search: on') : tx('البحث في الإنترنت: متوقف', 'Web search: off')); };
-  $('[data-ainew]', sc).onclick = () => { if (busy) busy.abort(); hist = []; persist(); draw(); q.focus(); };
+  $('[data-ainew]', sc).onclick = () => { if (busy) busy.abort(); Object.values(waits).forEach(w => w(false)); hist = []; persist(); draw(); q.focus(); };
   draw(); setTimeout(() => q.focus(), 50);
 }
 function confetti() {
@@ -743,7 +768,10 @@ const HELP = {
   principal: [['ماذا أرى؟', 'لوحة المشروع كاملة: المشاركة، الإنجاز، التحديات، القرآن، تقدّم كل فريق، والسعادة قبل وبعد.'],
     ['الدرجات ولوحة الشرف', 'من التبويبات أعلى اللوحة: سجل الدرجات لكل الطلاب، ولوحة الشرف لكل فريق.'],
     ['هل أحتاج لفعل شيء؟', 'لا — اللوحة للمتابعة فقط، وتتحدّث تلقائيًا كلما عمل الطلاب والمشرفون.']],
-  owner: [['المحطات والمواعيد', 'من «المحطات»: حدّد موعد فتح وتسليم كل محطة، اسحب ⠿ للترتيب، وعدّل المهام. لكل مهمة يمكن وضع موعد خاص.'],
+  owner: [['مهمة خاصة لطالب', 'من «المحطات» ← «مهمة لطالب»، أو من بطاقة الطالب ← «أضف مهمة خاصة بهذا الطالب». يراها هذا الطالب وحده في «رحلتي» تحت «مهام خاصة بك»، وتُسلَّم وتُقيَّم كأي محطة.'],
+    ['المجموعات والمشرفون', 'من «المجموعات»: غيّر اسم المجموعة ولونها، أضف مجموعة، وانقل الطلاب والمشرفين بينها. كل مشرف يتابع كل طلاب مجموعته، فمشرفان في مجموعة واحدة يتشاركان طلابها.'],
+    ['المساعد الذكي ✨', 'اضغط ✨ أعلى الصفحة واكتب ما تريد: «كيف حال طلاب سفراء الإحسان؟»، «أضف مهمة لأروى…»، «انقل مريم إلى…». يعرض لك بطاقات من بيانات المنصة، وينفّذ التغييرات بعد تأكيدك، ويجيب من مصادر المشروع مع ذكر المصدر. زر الكتاب داخله يحدّث مصادره من درايف.'],
+    ['المحطات والمواعيد', 'من «المحطات»: حدّد موعد فتح وتسليم كل محطة، اسحب ⠿ للترتيب، وعدّل المهام. لكل مهمة يمكن وضع موعد خاص.'],
     ['فيديو وأسئلة في محطة', 'في تعديل المحطة أضف مهمة «فيديو» والصق رابط يوتيوب أو رابط ملف من درايف (مجلد ٠٢)، ثم أضف بعدها مهام «اختيار من متعدد» أو «سؤال مفتوح» — تظهر للطالب بعد الفيديو مباشرة.'],
     ['آيات كل طالب', 'من «الآيات»: اختر صفة كل طالب وآياته الخاصة، وآيات مشتركة للجميع إن أردت.'],
     ['معايير التقييم', 'مؤشرات الأداء لكل مسار تصبح معايير يقيّم بها المشرفون.'],
@@ -808,7 +836,8 @@ document.documentElement.lang = Q.lang; document.documentElement.dir = AR() ? 'r
 
 /* shared core for js/panels.js */
 Q.V = Q.V || {};
-Q.C = { LIVE, baseDb, $, $$, esc, t, L, I, N, AR, tx, pct, root, iso, get db() { return db; }, set db(v) { db = v; }, seed, save, log, get session() { return session; }, me, ST, team, station, virtue, subOf, sharedSt, trackSt, myStations, isPersonal, personalSt,
+const helpText = (role) => (HELP[role] || []).map(([h, b]) => `- ${h}: ${b}`).join('\n');
+Q.C = { helpText, LIVE, baseDb, $, $$, esc, t, L, I, N, AR, tx, pct, root, iso, get db() { return db; }, set db(v) { db = v; }, seed, save, log, get session() { return session; }, me, ST, team, station, virtue, subOf, sharedSt, trackSt, myStations, isPersonal, personalSt,
   daysTo, lateBy, lateChip, revWeek, revStreak, initials, gradeSum, gradeMax, listensOf, recitesOf, criteria, status, stChip, toast, sheet, confetti, chev, backI, topbar, tabsBar, stuShell, tabbar, honorBoard, honorCard, bindHonor, fileRow, go, render, renderStep, teamPct };
 async function refresh() { if (!LIVE || !session?.token || Q.live.pending() || document.querySelector('.scrim,.ctour') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
   if (await liveLoad().catch(() => false)) render(); }

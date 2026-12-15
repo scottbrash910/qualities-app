@@ -26,18 +26,26 @@ Q.api = (() => {
     adminUser: (u) => rpc('q_admin_user', { tok: tok(), u }),
     recAdd: async (blob, name) => rpc('q_rec_add', { tok: tok(), name, mime: blob.type || 'audio/webm', data: await toB64(blob) }),
     recGet: (rid) => rpc('q_rec_get', { tok: tok(), rid }),
-    /* project leader's assistant: streams the answer from the "ai" edge function (Gemini); onText gets the text so far */
-    ai: async ({ messages, search, context, signal }, onText) => {
+    /* project leader's assistant (agent): streams one model turn from the "ai" edge function (Gemini).
+       Keeps the model's parts exactly as sent (function calls and their thought signatures must go back unchanged). */
+    ai: async ({ contents, guide, signal }, onText) => {
       const r = await fetch(`${C.SUPABASE_URL.replace(/\/$/, '')}/functions/v1/ai`, { method: 'POST', signal,
-        headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ tok: tok(), messages, search, context }) });
+        headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ tok: tok(), contents, guide }) });
       if (!r.ok) { let e = {}; try { e = await r.json(); } catch {} throw Object.assign(new Error(e.error || 'ai ' + r.status), { status: r.status, detail: e.detail }); }
-      const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', text = '', sources = [];
+      const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', text = '', docs = []; const parts = [];
+      const addText = (p) => { const last = parts.at(-1); if (last && 'text' in last && !last.functionCall && !p.thoughtSignature) last.text += p.text; else parts.push({ ...p }); text += p.text; };
       for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true });
         let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line.startsWith('data:')) continue;
-          try { const d = JSON.parse(line.slice(5)), c = d.candidates?.[0]; (c?.content?.parts || []).forEach(p => { if (p.text && !p.thought) text += p.text; });
-            (c?.groundingMetadata?.groundingChunks || []).forEach(g => g.web?.uri && !sources.some(x => x.uri === g.web.uri) && sources.push({ uri: g.web.uri, title: g.web.title || g.web.uri }));
-            onText(text, sources); } catch {} } }
-      return { text, sources };
+          let d; try { d = JSON.parse(line.slice(5)); } catch { continue; }
+          if (d.qdocs) { docs = d.qdocs; continue; } if (d.qerror) { if (!parts.length) throw new Error('stream'); continue; }
+          (d.candidates?.[0]?.content?.parts || []).forEach(p => { if (p.thought) return; if (p.functionCall) parts.push(p); else if (typeof p.text === 'string') addText(p); else if (p.thoughtSignature) parts.push(p); });
+          onText(text, docs); } }
+      return { text, parts, docs, calls: parts.filter(p => p.functionCall).map(p => p.functionCall) };
+    },
+    aiSearch: async (query) => {
+      const r = await fetch(`${C.SUPABASE_URL.replace(/\/$/, '')}/functions/v1/ai`, { method: 'POST',
+        headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ tok: tok(), mode: 'search', query }) });
+      return r.ok ? r.json() : { error: 'search_failed' };
     },
     /* the Drive upload page (opens in a new tab, signed in with the school Google account) */
     uploadUrl: (station) => `${C.DRIVE_WEBAPP_URL}?st=${encodeURIComponent(station?.id || 'general')}&n=${encodeURIComponent(station ? 'المحطة ' + station.n : 'عام')}&t=${encodeURIComponent(station ? (station.ar || '') : '')}`,
