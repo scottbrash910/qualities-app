@@ -118,7 +118,8 @@ declare usr q_users; skey text; begin
   return true; end $$;
 create or replace function q_drive_roster(secret text) returns json language plpgsql security definer set search_path = public as $$
 begin if secret is distinct from (select v from q_config where k = 'drive_secret') then return null; end if;
-  return (select json_agg(json_build_object('id', id, 'username', username, 'email', email, 'password', password, 'role', role, 'name', name, 'team', team, 'sup', sup) order by role, name) from q_users where active); end $$;
+  return (select json_agg(json_build_object('id', id, 'username', username, 'email', email, 'password', password, 'role', role, 'name', name, 'team', team, 'sup', sup,
+    'teamName', (select t->>'ar' from jsonb_array_elements(coalesce((select d->'teams' from q_state where k = 'content'), '[]'::jsonb)) t where t->>'id' = q_users.team limit 1)) order by role, name) from q_users where active); end $$;
 
 grant execute on function q_login(text, text), q_logout(uuid), q_pull(uuid), q_push(uuid, text, jsonb), q_log(uuid, text), q_password(uuid, text, text), q_forgot(text),
   q_admin_user(uuid, jsonb), q_rec_add(uuid, text, text, text), q_rec_get(uuid, uuid), q_drive_file(text, text, text, text, text, bigint, text), q_drive_roster(text) to anon;
@@ -126,3 +127,8 @@ revoke execute on function q_who(uuid) from anon, authenticated, public;
 
 -- ===== the roster (MYP4) — starting passwords; everyone can change theirs in the app =====
 -- (the roster with passwords is kept privately, not in this public repository)
+
+-- AI assistant: only the project leader may use it (checked by the "ai" edge function)
+create or replace function q_ai_ok(tok uuid) returns boolean language plpgsql security definer set search_path = public as $$
+declare me q_users; begin select * into me from q_who(tok); return me.role = 'owner'; end $$;
+grant execute on function q_ai_ok(uuid) to anon;

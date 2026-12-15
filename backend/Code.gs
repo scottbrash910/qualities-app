@@ -11,6 +11,12 @@
 const FOLDERS = { root: '19Yt4ZEnSEAhtf9jXlHI85Ob8WanJq3uY', students: '1TNFHrltnSQwcVkcO7W3SiBHyKqzknIvb', stations: '1p7TTfi9qRIT02uYyARpyK5_-4SmtgXwJ',
   challenges: '1STd1rgW6_PFq31rhJPfAPQihqO3Qy5nV', mirrors: '1JfyscNg7iYeY_aN8pFYoPjbh6XYdzFRM', reports: '1Y7soDNxycqkxOrTBg5dCiM0ojJYY6FgD' };
 const TEAMS = { experts: 'خبراء الإحسان', ambassadors: 'سفراء الإحسان', action: 'إحسان الإحسان' };
+const teamName_ = (u) => TEAMS[u.team] || u.teamName || 'بدون فريق'; // groups added later in the app carry their own name
+function shareStudent_(folder, s, people) { // every supervisor of the student's group (and any assigned directly) can open the folder
+  const has = folder.getEditors().map(x => x.getEmail().toLowerCase());
+  people.filter(sp => sp.role === 'sup' && sp.email && (sp.id === s.sup || (sp.team && sp.team === s.team)) && has.indexOf(sp.email.toLowerCase()) < 0)
+    .forEach(sp => folder.addEditor(sp.email));
+}
 const APP_URL = 'https://qualities-gpis.vercel.app';
 const SUPABASE_URL = 'PASTE_SUPABASE_URL';
 const SUPABASE_ANON_KEY = 'PASTE_SUPABASE_ANON_KEY';
@@ -42,10 +48,11 @@ function doGet(e) {
 }
 function uploadFromPage(st, n, name, mime, b64) {
   const email = Session.getActiveUser().getEmail().toLowerCase();
-  const me = roster_().filter(u => (u.email || '').toLowerCase() === email && u.role === 'student')[0];
+  const people = roster_(), me = people.filter(u => (u.email || '').toLowerCase() === email && u.role === 'student')[0];
   if (!me) throw new Error('هذا الحساب غير مسجّل كطالب في Qualities');
   const bytes = Utilities.base64Decode(b64); if (bytes.length > MAX_MB * 1048576) throw new Error('الملف أكبر من ' + MAX_MB + ' ميجابايت');
-  const folder = path_(DriveApp.getFolderById(FOLDERS.students), [TEAMS[me.team] || 'بدون فريق', clean_(me.name), clean_(n)]);
+  const mine = path_(DriveApp.getFolderById(FOLDERS.students), [teamName_(me), clean_(me.name)]); shareStudent_(mine, me, people);
+  const folder = path_(mine, [clean_(n)]);
   const stamp = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd HHmm');
   const file = folder.createFile(Utilities.newBlob(bytes, mime || 'application/octet-stream', stamp + ' — ' + clean_(name)));
   file.setDescription('Uploaded from Qualities by ' + me.name + ' (' + email + ') on ' + stamp);
@@ -55,14 +62,8 @@ function uploadFromPage(st, n, name, mime, b64) {
 
 /* ---------- 2) folders + supervisor permissions (run once from the editor, and again whenever students are added) ---------- */
 function setupFolders() {
-  const people = roster_(), sups = {}; people.filter(u => u.role === 'sup').forEach(u => sups[u.id] = u);
-  const root = DriveApp.getFolderById(FOLDERS.students); let n = 0;
-  people.filter(u => u.role === 'student').forEach(s => {
-    const f = path_(root, [TEAMS[s.team] || 'بدون فريق', clean_(s.name)]), has = f.getEditors().map(x => x.getEmail().toLowerCase());
-    Object.keys(sups).map(k => sups[k]).filter(sp => sp.id === s.sup || (sp.team && sp.team === s.team)) // every supervisor of the student's team
-      .forEach(sp => { if (sp.email && has.indexOf(sp.email.toLowerCase()) < 0) f.addEditor(sp.email); });
-    n++;
-  });
+  const people = roster_(), root = DriveApp.getFolderById(FOLDERS.students); let n = 0;
+  people.filter(u => u.role === 'student').forEach(s => { shareStudent_(path_(root, [teamName_(s), clean_(s.name)]), s, people); n++; });
   Logger.log('Folders ready for ' + n + ' students, each shared with its team supervisors.');
 }
 
@@ -88,7 +89,7 @@ function sendWelcomeEmails() {
 }
 function mail_(u, people, to, tag, asDraft) {
   const first = String(u.name).split(' ')[0], byId = {}; people.forEach(p => byId[p.id] = p);
-  const team = TEAMS[u.team] || '', sup = people.filter(p => p.role === 'sup' && (p.id === u.sup || (p.team && p.team === u.team))).map(p => p.name).join(' و ');
+  const team = u.team ? teamName_(u) : '', sup = people.filter(p => p.role === 'sup' && (p.id === u.sup || (p.team && p.team === u.team))).map(p => p.name).join(' و ');
   const C = { g: '#126B2E', o: '#F39523', ink: '#17251C', mute: '#6B786F', line: '#E9E1D2', bg: '#F7F4EC' };
   const link = APP_URL + '/#login?u=' + encodeURIComponent(u.username) + '&p=' + encodeURIComponent(u.password);
   const btn = (txt) => `<a href="${link}" style="display:inline-block;background:${C.o};color:#fff;text-decoration:none;font-weight:bold;padding:12px 28px;border-radius:999px">${txt}</a>`;
