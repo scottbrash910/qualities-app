@@ -40,6 +40,11 @@ function clean_(s) { return String(s || '').replace(/[\\/:*?"<>|]/g, '-').trim()
 /* ---------- 1) upload page ---------- */
 function doGet(e) {
   const email = Session.getActiveUser().getEmail().toLowerCase();
+  if (e.parameter.kb) { // the project leader refreshes the assistant's knowledge from the app (✨ → «تحديث مصادر المساعد»)
+    const page = (msg) => HtmlService.createHtmlOutput(`<meta name="viewport" content="width=device-width,initial-scale=1"><div dir="rtl" style="font-family:system-ui,sans-serif;max-width:460px;margin:60px auto;padding:24px;border-radius:18px;background:#f6f4ee;text-align:center;line-height:1.8">${msg}<p><a href="${APP_URL}" style="color:#18873B">العودة إلى التطبيق</a></p></div>`).setTitle('Qualities · مصادر المساعد');
+    if (email !== me_().toLowerCase()) return page('<h2>غير مسموح</h2><p>تحديث مصادر المساعد متاح لقائد المشروع فقط.</p>');
+    const r = buildKnowledge(); return page(`<h2>✓ تم تحديث مصادر المساعد</h2><p>قرأ المساعد ${r.docs} ملفًا (${r.withText} منها بنصّ كامل).</p>`);
+  }
   const me = roster_().filter(u => (u.email || '').toLowerCase() === email)[0];
   const t = HtmlService.createTemplate(PAGE);
   t.name = me ? me.name : ''; t.email = email; t.ok = !!(me && me.role === 'student');
@@ -152,3 +157,38 @@ document.getElementById('f').onchange=e=>{[...e.target.files].forEach(f=>{const 
  if(f.size>45*1048576){d.className='it er';d.textContent='✗ '+f.name+' — أكبر من 45 ميجابايت';return}
  const r=new FileReader();r.onload=()=>google.script.run.withSuccessHandler(()=>{d.className='it ok';d.textContent='✓ '+f.name+' — تم الرفع'}).withFailureHandler(x=>{d.className='it er';d.textContent='✗ '+f.name+' — '+x.message}).uploadFromPage(ST,N,f.name,f.type,String(r.result).split(',')[1]);r.readAsDataURL(f)})};</script><? } ?>
 </body></html>`;
+
+/* ---------- 5) the assistant's knowledge: extract the text of the project's documents (library booklets, «المصادر» and station folders) ----------
+   Student work (01) and reports (05) are never read. Run from the editor, or from the app: ✨ → «تحديث مصادر المساعد». */
+function buildKnowledge() {
+  const wanted = {}, order = []; const add = (id, title) => { if (id && !wanted[id]) { wanted[id] = title || ''; order.push(id); } };
+  (rpc_('q_drive_library', { secret: SUPABASE_SECRET }) || []).forEach(g => (g.items || []).forEach(it => add(it.drive, it.t)));
+  if (!order.length) { // library never edited in the app: read the default list
+    const js = UrlFetchApp.fetch(APP_URL + '/js/content.js', { muteHttpExceptions: true }).getContentText().split('Q.LIBRARY')[1] || '';
+    (js.match(/\{ t: '[^']*'[^}]*?drive: '[\w-]+'/g) || []).forEach(m => add(m.match(/drive: '([\w-]+)'/)[1], m.match(/t: '([^']*)'/)[1]));
+  }
+  const walk = (folder, depth) => { const fs = folder.getFiles(); while (fs.hasNext()) { const f = fs.next(); add(f.getId(), ''); }
+    if (depth < 3) { const ds = folder.getFolders(); while (ds.hasNext()) walk(ds.next(), depth + 1); } };
+  const root = DriveApp.getFolderById(FOLDERS.root), subs = root.getFolders();
+  while (subs.hasNext()) { const d = subs.next(); if (d.getName().indexOf('المصادر') > -1) walk(d, 0); }
+  [FOLDERS.stations, FOLDERS.challenges, FOLDERS.mirrors].forEach(id => { try { walk(DriveApp.getFolderById(id), 0); } catch (e) {} });
+  const docs = []; let withText = 0;
+  order.slice(0, 80).forEach(id => { try { const f = DriveApp.getFileById(id), text = extract_(f);
+    if (text) withText++; docs.push({ title: wanted[id] || f.getName().replace(/\.[a-z0-9]+$/i, ''), url: f.getUrl(), text: text.slice(0, 90000) }); } catch (e) { Logger.log('skip ' + id + ': ' + e); } });
+  rpc_('q_ai_kb_set', { secret: SUPABASE_SECRET, docs: docs });
+  Logger.log('Assistant knowledge: ' + docs.length + ' files, ' + withText + ' with text.');
+  return { docs: docs.length, withText: withText };
+}
+function extract_(f) { // plain text of a Drive file, converting PDFs / Word / PowerPoint through Google Docs (with Arabic OCR)
+  const mt = f.getMimeType(), id = f.getId(), H = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, api = 'https://www.googleapis.com/drive/v3/files/';
+  const exp = (fid, as) => { const r = UrlFetchApp.fetch(api + fid + '/export?mimeType=' + encodeURIComponent(as), { headers: H, muteHttpExceptions: true }); return r.getResponseCode() < 300 ? r.getContentText() : ''; };
+  if (mt === MimeType.GOOGLE_DOCS || mt === MimeType.GOOGLE_SLIDES) return exp(id, 'text/plain');
+  if (mt === MimeType.GOOGLE_SHEETS) return exp(id, 'text/csv');
+  if (/^text\//.test(mt)) return f.getBlob().getDataAsString();
+  const to = /presentation|powerpoint/.test(mt) ? 'application/vnd.google-apps.presentation' : /pdf|word|document|rtf|opendocument\.text/.test(mt) ? 'application/vnd.google-apps.document' : '';
+  if (!to || f.getSize() > 25 * 1048576) return '';
+  const c = UrlFetchApp.fetch(api + id + '/copy?ocrLanguage=ar&fields=id&supportsAllDrives=true', { method: 'post', contentType: 'application/json', headers: H, muteHttpExceptions: true,
+    payload: JSON.stringify({ name: 'qualities-kb-tmp', mimeType: to, parents: [FOLDERS.root] }) });
+  if (c.getResponseCode() >= 300) return '';
+  const tmp = JSON.parse(c.getContentText()).id; try { return exp(tmp, 'text/plain'); } finally { UrlFetchApp.fetch(api + tmp, { method: 'delete', headers: H, muteHttpExceptions: true }); }
+}

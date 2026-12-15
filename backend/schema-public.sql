@@ -132,3 +132,20 @@ revoke execute on function q_who(uuid) from anon, authenticated, public;
 create or replace function q_ai_ok(tok uuid) returns boolean language plpgsql security definer set search_path = public as $$
 declare me q_users; begin select * into me from q_who(tok); return me.role = 'owner'; end $$;
 grant execute on function q_ai_ok(uuid) to anon;
+
+-- AI assistant knowledge: project documents extracted by the Drive script (private: never sent to students)
+create or replace function q_ai_kb_set(secret text, docs jsonb) returns boolean language plpgsql security definer set search_path = public as $$
+begin if secret is distinct from (select v from q_config where k = 'drive_secret') then return false; end if;
+  insert into q_state(k, d, updated, by) values ('aikb', jsonb_build_object('docs', coalesce(docs, '[]'::jsonb), 'at', now()), now(), 'drive') on conflict (k) do update set d = excluded.d, updated = now(), by = 'drive';
+  return true; end $$;
+-- everything the assistant reads before answering: app content + base documents + Drive documents (project leader only)
+create or replace function q_ai_kb(tok uuid) returns json language plpgsql security definer set search_path = public as $$
+declare me q_users; begin select * into me from q_who(tok); if me.role is distinct from 'owner' then return null; end if;
+  return json_build_object('content', (select d from q_state where k = 'content'),
+    'docs', coalesce((select d->'docs' from q_state where k = 'aikb_base'), '[]'::jsonb) || coalesce((select d->'docs' from q_state where k = 'aikb'), '[]'::jsonb)); end $$;
+grant execute on function q_ai_kb_set(text, jsonb), q_ai_kb(uuid) to anon;
+
+create or replace function q_drive_library(secret text) returns json language plpgsql security definer set search_path = public as $$
+begin if secret is distinct from (select v from q_config where k = 'drive_secret') then return null; end if;
+  return (select d->'library' from q_state where k = 'content'); end $$;
+grant execute on function q_drive_library(text) to anon;
