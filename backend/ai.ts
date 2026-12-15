@@ -54,11 +54,11 @@ function knowledge(kb: { content?: Record<string, unknown>; docs?: { title: stri
   const app = { groups: teams.map((t: any) => ({ name: t.ar, en: t.en, focus: t.focusAr, mission: t.missionAr })), stations, criteria: c.criteria, challenges: c.challenges, selfAssessmentRounds: c.saRounds, library: c.library, verses: c.ayat };
   const q = new Set(words(query)); const chunks: { d: number; t: string; s: number }[] = [];
   docs.forEach((d, i) => { const t = String(d.text || ''); if (!t) return;
-    if (t.length <= 4000) { chunks.push({ d: i, t, s: 0.5 }); return; } // short documents are always useful whole
+    if (t.length <= 12000) { chunks.push({ d: i, t, s: 0.5 }); return; } // short documents (policies, challenges) always go whole — they may be in another language than the question
     for (let k = 0; k < t.length; k += 1300) { const piece = t.slice(Math.max(0, k - 150), k + 1450), ws = words(piece); let sc = 0; const seen = new Set<string>();
       ws.forEach(w => { if (q.has(w) && !seen.has(w)) { seen.add(w); sc += 1; } }); if (sc) chunks.push({ d: i, t: piece, s: sc + seen.size * 0.2 }); } });
-  const picked: typeof chunks = []; let room = 22000;
-  chunks.sort((a, b) => b.s - a.s).forEach(ch => { if (room > 0 && (ch.s >= 1 || ch.t.length <= 4000)) { picked.push(ch); room -= ch.t.length; } });
+  const picked: typeof chunks = []; let room = 20000;
+  chunks.sort((a, b) => b.s - a.s).forEach(ch => { if (ch.s === 0.5) picked.push(ch); else if (room > 0) { picked.push(ch); room -= ch.t.length; } });
   const byDoc = docs.map((d, i) => { const ps = picked.filter(p => p.d === i).map(p => p.t); return `[D${i + 1}] DOCUMENT: ${d.title}${d.url ? ' — ' + d.url : ''}${ps.length ? '\n' + ps.join('\n…\n') : d.text ? '\n(not relevant to this question — ask about it to read it)' : '\n(title only — no text could be extracted)'}`; });
   return { text: `PROJECT KNOWLEDGE\n\n[P] PROJECT APP CONTENT (JSON):\n${JSON.stringify(app).slice(0, 60000)}\n\n---\n\nPROJECT DOCUMENTS (the passages most relevant to the conversation):\n\n${byDoc.join('\n\n---\n\n')}`, list: docs.map((d, i) => ({ id: 'D' + (i + 1), title: d.title, url: d.url || '' })) };
 }
