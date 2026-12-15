@@ -41,17 +41,26 @@ const pumped = (body: ReadableStream<Uint8Array>, first: string) => { // re-stre
       try { const { value, done } = await rd.read(); if (done) c.close(); else c.enqueue(value); } catch (e) { c.enqueue(enc.encode(`data: ${JSON.stringify({ qerror: String(e) })}\n\n`)); c.close(); } },
     cancel() { rd.cancel().catch(() => {}); } });
 };
-function knowledge(kb: { content?: Record<string, unknown>; docs?: { title: string; url?: string; text?: string }[] }) {
+// retrieval: documents are split into short passages; only the passages that match the conversation are sent (keeps every request small and fast)
+const norm = (x: string) => x.toLowerCase().replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+const STOP = new Set(['في', 'من', 'على', 'الى', 'عن', 'ما', 'هل', 'او', 'ثم', 'كيف', 'هذا', 'هذه', 'التي', 'الذي', 'مع', 'كل', 'لا', 'ان', 'the', 'and', 'for', 'what', 'how', 'with', 'that', 'this', 'are', 'from']);
+const words = (x: string) => norm(x).split(/[^\p{L}\p{N}]+/u).map(w => w.replace(/^(وال|بال|فال|كال|لل|ال)/, '')).filter(w => w.length > 2 && !STOP.has(w));
+function knowledge(kb: { content?: Record<string, unknown>; docs?: { title: string; url?: string; text?: string }[] }, query: string) {
   const c = (kb.content || {}) as Record<string, any>, docs = (kb.docs || []).filter(d => d && d.title);
   const teams = c.teams || [{ id: 'experts', ar: 'خبراء الإحسان' }, { id: 'ambassadors', ar: 'سفراء الإحسان' }, { id: 'action', ar: 'إحسان الإحسان' }];
   const tname = (id: string) => id === 'shared' ? 'المحطات المشتركة' : (teams.find((t: any) => t.id === id)?.ar || id);
   const stations = (c.content || []).filter((s: any) => !String(s.track || '').startsWith('p:')).map((s: any) => ({ track: tname(s.track), n: s.n, title: s.ar, goals: s.goalsAr, opens: s.opens || undefined, due: s.due || undefined, points: s.points,
-    steps: (s.steps || []).map((st: any) => ({ type: st.t, text: st.ar, options: st.opts?.map((o: any) => o?.[0]).filter(Boolean), correct: st.opts ? st.ok : undefined, why: st.whyAr, link: st.url })) }));
+    steps: (s.steps || []).map((st: any) => ({ type: st.t, text: st.ar, options: st.opts?.map((o: any) => o?.[0]).filter(Boolean), correct: st.opts ? st.ok : undefined, link: st.url })) }));
   const app = { groups: teams.map((t: any) => ({ name: t.ar, en: t.en, focus: t.focusAr, mission: t.missionAr })), stations, criteria: c.criteria, challenges: c.challenges, selfAssessmentRounds: c.saRounds, library: c.library, verses: c.ayat };
-  const parts = [`[P] PROJECT APP CONTENT (JSON):\n${JSON.stringify(app).slice(0, 120000)}`];
-  let room = 600000; docs.forEach((d, i) => { const t = String(d.text || '').slice(0, Math.max(0, Math.min(90000, room))); room -= t.length;
-    parts.push(`[D${i + 1}] DOCUMENT: ${d.title}${d.url ? ' — ' + d.url : ''}\n${t || '(no text could be extracted; only the title is known)'}`); });
-  return { text: `PROJECT KNOWLEDGE\n\n${parts.join('\n\n---\n\n')}`, list: docs.map((d, i) => ({ id: 'D' + (i + 1), title: d.title, url: d.url || '' })) };
+  const q = new Set(words(query)); const chunks: { d: number; t: string; s: number }[] = [];
+  docs.forEach((d, i) => { const t = String(d.text || ''); if (!t) return;
+    if (t.length <= 4000) { chunks.push({ d: i, t, s: 0.5 }); return; } // short documents are always useful whole
+    for (let k = 0; k < t.length; k += 1300) { const piece = t.slice(Math.max(0, k - 150), k + 1450), ws = words(piece); let sc = 0; const seen = new Set<string>();
+      ws.forEach(w => { if (q.has(w) && !seen.has(w)) { seen.add(w); sc += 1; } }); if (sc) chunks.push({ d: i, t: piece, s: sc + seen.size * 0.2 }); } });
+  const picked: typeof chunks = []; let room = 22000;
+  chunks.sort((a, b) => b.s - a.s).forEach(ch => { if (room > 0 && (ch.s >= 1 || ch.t.length <= 4000)) { picked.push(ch); room -= ch.t.length; } });
+  const byDoc = docs.map((d, i) => { const ps = picked.filter(p => p.d === i).map(p => p.t); return `[D${i + 1}] DOCUMENT: ${d.title}${d.url ? ' — ' + d.url : ''}${ps.length ? '\n' + ps.join('\n…\n') : d.text ? '\n(not relevant to this question — ask about it to read it)' : '\n(title only — no text could be extracted)'}`; });
+  return { text: `PROJECT KNOWLEDGE\n\n[P] PROJECT APP CONTENT (JSON):\n${JSON.stringify(app).slice(0, 60000)}\n\n---\n\nPROJECT DOCUMENTS (the passages most relevant to the conversation):\n\n${byDoc.join('\n\n---\n\n')}`, list: docs.map((d, i) => ({ id: 'D' + (i + 1), title: d.title, url: d.url || '' })) };
 }
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -66,7 +75,9 @@ Deno.serve(async (req) => {
         if (r?.ok) { const d = await r.json(), c = d.candidates?.[0]; return json({ text: (c?.content?.parts || []).map((p: any) => p.text || '').join(''), sources: (c?.groundingMetadata?.groundingChunks || []).map((g: any) => g.web).filter(Boolean).map((w: any) => ({ uri: w.uri, title: w.title || w.uri })) }); } }
       return json({ error: 'search_failed' }, 502);
     }
-    const K = knowledge(kb);
+    const convo = Array.isArray(raw) ? raw : (messages || []).map((m: any) => ({ role: m.role, parts: [{ text: m.text }] }));
+    const asked = convo.filter((m: any) => m.role === 'user').flatMap((m: any) => (m.parts || []).map((p: any) => p.text || '')).filter(Boolean).slice(-2).join(' ');
+    const K = knowledge(kb, asked);
     const contents = Array.isArray(raw) && raw.length ? raw.slice(-40) : (messages || []).slice(-24).map((m: { role: string; text: string }) => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: String(m.text || '').slice(0, 30000) }] }));
     const agent = Array.isArray(raw) && raw.length > 0, sys = RULES + (guide ? `\n\nAPP GUIDE (how the project leader uses this app):\n${String(guide).slice(0, 12000)}` : '') + '\n\n' + K.text;
     const first = `data: ${JSON.stringify({ qdocs: K.list })}\n\n`;
