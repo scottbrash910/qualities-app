@@ -1,7 +1,7 @@
 /* Qualities — monthly challenges, self-assessment mirrors, supervisor/owner portals, management dashboard and owner control panel. */
 {
 const C = Q.C;
-const { $, $$, esc, t, L, I, N, AR, tx, pct, root, iso, save, log, me, ST, team, station, virtue, subOf, sharedSt, trackSt, myStations, initials, gradeSum, gradeMax,
+const { $, $$, esc, t, L, I, N, AR, tx, pct, root, iso, save, log, me, ST, team, station, virtue, subOf, sharedSt, trackSt, myStations, isPersonal, personalSt, initials, gradeSum, gradeMax,
   listensOf, recitesOf, criteria, lateChip, revWeek, revStreak, toast, sheet, confetti, chev, backI, topbar, tabsBar, stuShell, honorCard, bindHonor, fileRow, go, teamPct } = C;
 const D = () => C.db, S = () => C.session;
 const today = () => iso(Q.TODAY);
@@ -317,10 +317,10 @@ const randPass = () => ['Rose', 'Palm', 'Nile', 'Star', 'Moon'][Math.random() * 
 Q.V.viewAdmin = () => {
   root.className = 'app wide adm';
   if (!_admMq) { _admMq = matchMedia('(max-width:600px)'); _admMq.addEventListener('change', () => { if (location.hash.startsWith('#admin') && !$('.viewbar')) Q.V.viewAdmin(); }); }
-  const tabsA = [['students', t('students'), 'users'], ['supervisors', t('supervisors'), 'shield'], ['stations', t('stations'), 'map'], ['ayat', t('ayat'), 'book'], ['criteria', tx('معايير التقييم', 'Criteria (KPIs)'), 'target'],
+  const tabsA = [['students', t('students'), 'users'], ['teams', tx('المجموعات', 'Groups'), 'flag'], ['supervisors', t('supervisors'), 'shield'], ['stations', t('stations'), 'map'], ['ayat', t('ayat'), 'book'], ['criteria', tx('معايير التقييم', 'Criteria (KPIs)'), 'target'],
     ['challenges', t('challenges'), 'flame'], ['mirrors', t('mirrors'), 'mirror'], ['drive', t('drive'), 'drive'], ['library', tx('المصادر', 'Library'), 'search'], ['settings', tx('الجولة التعريفية', 'Welcome tour'), 'play'], ['audit', t('audit'), 'file']];
   const topX = `<button class="langbtn vabtn" data-viewas title="${tx('عرض التطبيق كشخص', 'View as someone')}">${I('eye', 'width=16 style="vertical-align:-3px"')}<span> ${tx('عرض كـ', 'View as')}</span></button><a class="langbtn" href="#review">${t('inbox')}</a><a class="langbtn" href="#dash">${tx('اللوحة', 'Dashboard')}</a>`;
-  const render = { students: adminStudents, supervisors: adminSups, stations: adminStations, ayat: adminAyat, criteria: adminCriteria, challenges: adminChallenges, mirrors: adminMirrors, drive: adminDrive, library: adminLibrary, settings: adminSettings, audit: adminAudit };
+  const render = { students: adminStudents, teams: adminTeams, supervisors: adminSups, stations: adminStations, ayat: adminAyat, criteria: adminCriteria, challenges: adminChallenges, mirrors: adminMirrors, drive: adminDrive, library: adminLibrary, settings: adminSettings, audit: adminAudit };
   if (PHONE()) {
     const pend = D().subs.filter(x => x.status === 'sub').length;
     const cnt = { students: D().students.length, supervisors: D().sups.length, stations: ST().length, challenges: (D().challenges || []).length, mirrors: (D().saRounds || []).length };
@@ -347,7 +347,7 @@ Q.V.viewAdmin = () => {
   ${tabsBar(tabsA, adminTab, 'at')}<section id="ap"></section></main>`;
   $$('[data-at]').forEach(b => b.onclick = () => { adminTab = b.dataset.at; Q.V.viewAdmin(); });
   const ap = $('#ap');
-  ({ students: adminStudents, supervisors: adminSups, stations: adminStations, ayat: adminAyat, criteria: adminCriteria, challenges: adminChallenges, mirrors: adminMirrors, drive: adminDrive, library: adminLibrary, settings: adminSettings, audit: adminAudit }[adminTab] || adminStudents)(ap);
+  ({ students: adminStudents, teams: adminTeams, supervisors: adminSups, stations: adminStations, ayat: adminAyat, criteria: adminCriteria, challenges: adminChallenges, mirrors: adminMirrors, drive: adminDrive, library: adminLibrary, settings: adminSettings, audit: adminAudit }[adminTab] || adminStudents)(ap);
 };
 function pwCell(obj, key) { return `<span class="row" style="gap:4px"><span class="mono" data-pw="${key}">••••••••</span><button class="iconbtn sm" data-eye="${key}" aria-label="${t('show')}">${I('eye')}</button><button class="iconbtn sm" data-rs="${key}" aria-label="${t('reset')}">${I('refresh')}</button></span>`; }
 function bindPw(scope, find, again) {
@@ -357,6 +357,35 @@ function bindPw(scope, find, again) {
     sheet(`<div class="stack" style="text-align:center"><h3>${esc(o.name)}</h3><p>${t('newPass', { p: `<b class="mono" style="font-size:22px">${esc(o.pass)}</b>` })}</p><button class="btn block" data-cp>${t('copy')}</button><button class="btn ghost block" data-close>OK</button></div>`,
       sc => $('[data-cp]', sc).onclick = () => navigator.clipboard?.writeText(o.pass).then(() => toast(t('copied'))).catch(() => {})); again(); });
 }
+function pickStudent(title, done) {
+  const sc = sheet(`<div class="stack"><h2>${title}</h2><input class="input" id="pk" placeholder="${tx('ابحث بالاسم', 'Search by name')}"><div class="plist" id="pkl"></div></div>`);
+  const draw = (q = '') => { $('#pkl', sc).innerHTML = Q.TEAMS.map(tm => { const k = D().students.filter(x => x.team === tm.id && x.name.toLowerCase().includes(q.toLowerCase()));
+    return k.length ? `<p class="tiny muted" style="margin:10px 0 2px;color:${tm.color}">${esc(L(tm))}</p>` + k.map(x => `<button class="prow" data-pk="${x.id}"><span class="av" style="background:${tm.color}">${esc(initials(x.name))}</span><span class="grow"><b>${esc(x.name)}</b></span>${chev(16)}</button>`).join('') : ''; }).join('');
+    $$('[data-pk]', sc).forEach(b => b.onclick = () => { sc.remove(); done(b.dataset.pk); }); };
+  draw(); $('#pk', sc).oninput = (e) => draw(e.target.value);
+}
+const saveTeams = (what) => { D().teams = structuredClone(Q.TEAMS); save(); log(what); toast('✓'); };
+function adminTeams(ap) {
+  const opts = (cur) => Q.TEAMS.map(tm => `<option value="${tm.id}" ${tm.id === cur ? 'selected' : ''}>${esc(L(tm))}</option>`).join('');
+  ap.innerHTML = `<div class="stack"><p class="small muted">${tx('غيّر أسماء المجموعات وألوانها، وانقل الطلاب والمشرفين بينها. كل مشرف يتابع كل طلاب مجموعته، فإذا وضعت مشرفَين في مجموعة واحدة يشتركان في طلابها.', 'Rename groups, change colours, and move students and supervisors between them. A supervisor follows every student in their group, so two supervisors in one group share its students.')}</p>
+    <div class="grid g2 m1">${Q.TEAMS.map((tm, i) => { const kids = D().students.filter(x => x.team === tm.id), sps = D().sups.filter(x => x.team === tm.id), sts = trackSt(tm.id).length;
+      return `<div class="card stack" style="border-top:4px solid ${tm.color}"><div class="row"><input type="color" data-tc="${i}" value="${tm.color}" style="width:42px;height:42px;border:0;background:none;padding:0;flex:none" aria-label="${tx('اللون', 'Colour')}"><input class="input grow" data-tar="${i}" value="${esc(tm.ar)}" placeholder="${tx('اسم المجموعة', 'Group name')}"></div>
+        <input class="input" data-ten="${i}" value="${esc(tm.en || '')}" placeholder="English name" style="direction:ltr">
+        <div class="stack" style="gap:6px"><b class="small">${tx('المشرفون', 'Supervisors')} (${N(sps.length)})</b>${sps.map(sp => `<div class="row"><span class="grow small">${esc(sp.name)}</span><select class="sel" style="max-width:52%" data-mvs="${sp.id}">${opts(tm.id)}</select></div>`).join('') || `<span class="tiny muted">${tx('لا يوجد مشرف — الطلاب هنا يتابعهم قائد المشروع.', 'No supervisor — the project leader follows these students.')}</span>`}</div>
+        <div class="stack" style="gap:6px"><b class="small">${tx('الطلاب', 'Students')} (${N(kids.length)})</b>${kids.map(st => `<div class="row"><span class="grow small">${esc(st.name)}</span><select class="sel" style="max-width:52%" data-mvt="${st.id}">${opts(tm.id)}</select></div>`).join('') || `<span class="tiny muted">—</span>`}</div>
+        <p class="tiny muted">${N(sts)} ${tx('محطة خاصة بالمجموعة', 'group stations')}</p>
+        ${!kids.length && !sps.length && !sts && Q.TEAMS.length > 1 ? `<button class="btn ghost sm" data-tdel="${i}" style="color:var(--red);align-self:flex-start">${tx('حذف المجموعة', 'Delete group')}</button>` : ''}</div>`; }).join('')}</div>
+    <button class="btn ghost" data-tadd style="align-self:flex-start">${I('plus')} ${tx('أضف مجموعة', 'Add group')}</button>
+    <p class="tiny muted">${tx('بعد نقل طلاب أو مشرفين، افتح سكربت درايف وشغّل setupFolders لتحديث مشاركة المجلدات.', 'After moving people, run setupFolders in the Drive script to update folder sharing.')}</p></div>`;
+  const again = () => adminTeams(ap);
+  $$('[data-tar]', ap).forEach(el => el.onchange = () => { const tm = Q.TEAMS[+el.dataset.tar]; tm.ar = el.value.trim() || tm.ar; saveTeams(`Renamed group ${tm.id}`); again(); });
+  $$('[data-ten]', ap).forEach(el => el.onchange = () => { const tm = Q.TEAMS[+el.dataset.ten]; tm.en = el.value.trim(); saveTeams(`Renamed group ${tm.id} (EN)`); });
+  $$('[data-tc]', ap).forEach(el => el.onchange = () => { Q.TEAMS[+el.dataset.tc].color = el.value; saveTeams('Group colour'); again(); });
+  $$('[data-mvt]', ap).forEach(el => el.onchange = () => { const st = D().students.find(x => x.id === el.dataset.mvt); st.team = el.value; const sp = D().sups.find(x => x.team === el.value); st.sup = sp ? sp.id : null; save(); log(`Moved ${st.name} → ${el.value}`); toast('✓'); again(); });
+  $$('[data-mvs]', ap).forEach(el => el.onchange = () => { const sp = D().sups.find(x => x.id === el.dataset.mvs); sp.team = el.value; D().students.filter(x => x.sup === sp.id && x.team !== sp.team).forEach(x => { const o = D().sups.find(y => y.team === x.team && y.id !== sp.id); x.sup = o ? o.id : null; }); save(); log(`Moved supervisor ${sp.name} → ${el.value}`); toast('✓'); again(); });
+  $$('[data-tdel]', ap).forEach(el => el.onclick = () => { const tm = Q.TEAMS[+el.dataset.tdel]; Q.TEAMS.splice(+el.dataset.tdel, 1); saveTeams(`Deleted group ${tm.id}`); again(); });
+  $('[data-tadd]', ap).onclick = () => { const cols = ['#7B5EA7', '#2E9E83', '#D9534F', '#5B8DEF', '#C27C0E'], n = Q.TEAMS.length; Q.TEAMS.push({ id: 'g' + Date.now().toString(36), ar: tx('مجموعة جديدة', 'New group'), en: 'New group', color: cols[n % cols.length], icon: 'users', focusAr: '', focusEn: '', missionAr: '', missionEn: '' }); saveTeams('Added group'); again(); };
+}
 function stuSheet(id, after) {
   const s = D().students.find(x => x.id === id); if (!s) return;
   sheet(`<div class="stack"><div class="row"><span class="av lg" style="background:${team(s.team)?.color || 'var(--g)'}">${esc(s.name.trim()[0] || '?')}</span><div class="grow"><h2>${esc(s.name)}</h2><p class="tiny muted">${esc(s.grade || '')} · ${N(gradeSum(s.id))} ${tx('درجة', 'pts')}</p></div></div>
@@ -364,7 +393,9 @@ function stuSheet(id, after) {
     <label class="field"><span>${tx('المشرف', 'Supervisor')}</span><select data-f="sup" class="sel">${D().sups.map(sp => `<option value="${sp.id}" ${sp.id === s.sup ? 'selected' : ''}>${esc(sp.name)}</option>`).join('')}</select></label>
     <div class="kv"><span class="muted small">${t('user')}</span><b class="mono">${esc(s.user)}</b></div>
     <div class="kv"><span class="muted small">${t('pass')}</span>${pwCell(s, s.id)}</div>
+    <button class="btn ghost block" data-ptask>${I('star')} ${tx('أضف مهمة خاصة بهذا الطالب', 'Add a task just for this student')}</button>
     <button class="btn ghost block" data-close>${tx('تم', 'Done')}</button></div>`, sc => {
+    $('[data-ptask]', sc).onclick = () => { sc.querySelector('[data-close]')?.click(); editStation(null, 'p:' + s.id); };
     $$('[data-f]', sc).forEach(sel => sel.onchange = () => { s[sel.dataset.f] = sel.value; save(); log(`Changed ${sel.dataset.f} of ${s.name} → ${sel.value}`); toast('✓'); after(); });
     bindPw(sc, (k) => D().students.find(x => x.id === k), after); });
 }
@@ -374,11 +405,13 @@ function supSheet(id, after) {
   sheet(`<div class="stack"><h2>${esc(sp.name)}</h2>
     <label class="field"><span>${tx('الاسم', 'Name')}</span><input class="input" data-sn value="${esc(sp.name)}"></label>
     <label class="field"><span>${tx('البريد (حساب جوجل المدرسي)', 'Email (school Google account)')}</span><input class="input" data-se value="${esc(sp.email || '')}" style="direction:ltr" type="email"></label>
+    <label class="field"><span>${tx('المجموعة', 'Group')}</span><select class="sel" data-sg>${Q.TEAMS.map(tm => `<option value="${tm.id}" ${tm.id === sp.team ? 'selected' : ''}>${esc(L(tm))}</option>`).join('')}</select></label>
     <div class="kv"><span class="muted small">${t('pass')}</span>${pwCell(sp, sp.id)}</div>
     <div class="stack" style="gap:6px"><span class="muted small">${t('students')} (${N(kids.length)})</span><div class="row wrap">${kids.map(k => `<span class="chip">${esc(k.name)}</span>`).join('') || '—'}</div></div>
     <button class="btn ghost block" data-close>${tx('تم', 'Done')}</button></div>`, sc => {
     $('[data-sn]', sc).onchange = (e) => { sp.name = e.target.value.trim() || sp.name; save(); log(`Renamed supervisor ${sp.id}`); toast('✓'); after(); };
     $('[data-se]', sc).onchange = (e) => { if (!/.+@.+\..+/.test(e.target.value)) return toast(tx('بريد غير صحيح', 'Invalid email')); sp.email = e.target.value.trim().toLowerCase(); save(); log(`Email of ${sp.name} → ${sp.email}`); toast('✓'); after(); };
+    $('[data-sg]', sc).onchange = (e) => { sp.team = e.target.value; save(); log(`Moved supervisor ${sp.name} → ${sp.team}`); toast('✓'); after(); sc.querySelector('[data-close]')?.click(); };
     bindPw(sc, (k) => D().sups.find(x => x.id === k), after); });
 }
 function addPerson(kind, after) {
@@ -415,26 +448,33 @@ function adminStudents(ap) {
     navigator.clipboard?.writeText(csv).then(() => toast(t('copied'))).catch(() => {}); log('Copied roster CSV'); };
 }
 function adminSups(ap) {
-  const H = [tx('المشرف', 'Supervisor'), tx('البريد (حساب جوجل المدرسي)', 'Email (school Google account)'), t('pass'), t('students')];
+  const H = [tx('المشرف', 'Supervisor'), tx('البريد (حساب جوجل المدرسي)', 'Email (school Google account)'), tx('المجموعة', 'Group'), t('pass'), t('students')];
   ap.innerHTML = `<div class="card stack"><p class="small muted">${tx('البريد هو ما يُستخدم لتسجيل الدخول ولمشاركة مجلدات درايف الخاصة بطلاب كل مشرف تلقائيًا.', "The email is used to sign in and to share each supervisor's student folders in Drive automatically.")}</p>
-    <div class="scroll"><table class="rt"><thead><tr>${H.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${D().sups.map(sp => `<tr><td data-l="${H[0]}"><input class="input" data-sn="${sp.id}" value="${esc(sp.name)}"></td><td data-l="${H[1]}"><input class="input" data-se="${sp.id}" value="${esc(sp.email)}" style="direction:ltr" type="email"></td><td data-l="${H[2]}">${pwCell(sp, sp.id)}</td><td class="num" data-l="${H[3]}">${N(D().students.filter(s => supOf(sp, s)).length)}</td></tr>`).join('')}
-    <tr><td data-l="${H[0]}"><b>${esc(Q.OWNER.name)}</b> <span class="chip">${tx('المشرف العام', 'Lead supervisor')}</span></td><td data-l="${H[1]}" class="mono">${esc(Q.OWNER.user)}</td><td data-l="${H[2]}"><span class="tiny muted">${tx('أنت', 'You')}</span></td><td class="num" data-l="${H[3]}">${N(D().students.length)}</td></tr></tbody></table></div>
+    <div class="scroll"><table class="rt"><thead><tr>${H.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${D().sups.map(sp => `<tr><td data-l="${H[0]}"><input class="input" data-sn="${sp.id}" value="${esc(sp.name)}"></td><td data-l="${H[1]}"><input class="input" data-se="${sp.id}" value="${esc(sp.email)}" style="direction:ltr" type="email"></td><td data-l="${H[2]}"><select class="sel" data-sgt="${sp.id}">${Q.TEAMS.map(tm => `<option value="${tm.id}" ${tm.id === sp.team ? 'selected' : ''}>${esc(L(tm))}</option>`).join('')}</select></td><td data-l="${H[3]}">${pwCell(sp, sp.id)}</td><td class="num" data-l="${H[4]}">${N(D().students.filter(s => supOf(sp, s)).length)}</td></tr>`).join('')}
+    <tr><td data-l="${H[0]}"><b>${esc(Q.OWNER.name)}</b> <span class="chip">${tx('المشرف العام', 'Lead supervisor')}</span></td><td data-l="${H[1]}" class="mono">${esc(Q.OWNER.user)}</td><td data-l="${H[2]}"><span class="tiny muted">${tx('كل المجموعات', 'All groups')}</span></td><td data-l="${H[3]}"><span class="tiny muted">${tx('أنت', 'You')}</span></td><td class="num" data-l="${H[4]}">${N(D().students.length)}</td></tr></tbody></table></div>
     <button class="btn ghost sm" data-addsup style="align-self:flex-start">${I('plus')} ${tx('أضف مشرفًا', 'Add supervisor')}</button></div>`;
   if (PHONE()) { $('.scroll', ap).outerHTML = `<div class="plist">${D().sups.map(sp => `<button class="prow" data-pp="${sp.id}"><span class="av" style="background:${team(sp.team)?.color || 'var(--g)'}">${esc(sp.name.replace(/^أ\/\s*/, '').trim()[0] || '?')}</span><span class="grow"><b>${esc(sp.name)}</b><span class="tiny muted" style="direction:ltr;text-align:start">${esc(sp.email || '')}</span></span><span class="tiny num">${N(D().students.filter(s => supOf(sp, s)).length)}</span>${I('chev', 'width=16 class="chv"')}</button>`).join('')}
       <div class="prow static"><span class="av">${esc(Q.OWNER.name.trim()[0] || '?')}</span><span class="grow"><b>${esc(Q.OWNER.name)}</b><span class="tiny muted">${tx('المشرفة العامة — أنت', 'Lead supervisor — you')}</span></span><span class="tiny num">${N(D().students.length)}</span></div></div>`;
     $$('[data-pp]', ap).forEach(b => b.onclick = () => supSheet(b.dataset.pp, () => adminSups(ap))); $('[data-addsup]').onclick = () => addPerson('sup', () => adminSups(ap)); return; }
+  $$('[data-sgt]', ap).forEach(el => el.onchange = () => { const sp = D().sups.find(x => x.id === el.dataset.sgt); sp.team = el.value; save(); log(`Moved supervisor ${sp.name} → ${sp.team}`); toast('✓'); adminSups(ap); });
   $$('[data-sn]', ap).forEach(el => el.onchange = () => { const sp = D().sups.find(x => x.id === el.dataset.sn); sp.name = el.value.trim() || sp.name; save(); log(`Renamed supervisor ${sp.id}`); toast('✓'); });
   $$('[data-se]', ap).forEach(el => el.onchange = () => { const sp = D().sups.find(x => x.id === el.dataset.se); if (!/.+@.+\..+/.test(el.value)) return toast(tx('بريد غير صحيح', 'Invalid email')); sp.email = el.value.trim().toLowerCase(); save(); log(`Email of ${sp.name} → ${sp.email}`); toast('✓'); });
   bindPw(ap, (id) => D().sups.find(x => x.id === id), () => adminSups(ap));
   $('[data-addsup]').onclick = () => addPerson('sup', () => adminSups(ap));
 }
-function renumber() { ['shared', ...Q.TEAMS.map(x => x.id)].forEach(tr => trackSt(tr).forEach((s, i) => s.n = i + 1)); }
+function renumber() { [...new Set(['shared', ...Q.TEAMS.map(x => x.id), ...ST().map(s => s.track)])].forEach(tr => trackSt(tr).forEach((s, i) => s.n = i + 1)); }
 function adminStations(ap) {
   const block = (tr, name, color) => { const list = trackSt(tr);
     return `<div class="card stack"><div class="row between"><h3 style="color:${color || 'inherit'}">${esc(name)} <span class="tiny muted">(${N(list.length)})</span></h3><button class="btn sm" data-new="${tr}">${I('plus')} ${tx('محطة', 'Station')}</button></div>
     <div class="list sortable" data-tr="${tr}">${list.map(s => `<div class="strow" data-id="${s.id}"><button class="grip" aria-label="${tx('اسحب للترتيب', 'Drag to reorder')}">${I('grip')}</button><span class="badge">${I(s.icon)}</span><span class="grow"><b class="small">${N(s.n)}. ${esc(L(s))}</b><span class="tiny muted" style="display:block">${N(s.steps.length)} ${tx('مهام', 'tasks')} · ${N(s.points || 10)} ${tx('درجة', 'pts')}${s.due ? ' · ' + Q.date(s.due) : ''}${s.forceOpen ? ' · ' + tx('مفتوحة يدويًا', 'force-open') : ''}</span></span>
       <span class="row acts"><button class="btn ghost sm" data-ed="${s.id}">${I('pen', 'width=15')}<span class="hm"> ${tx('تعديل', 'Edit')}</span></button></span></div>`).join('')}</div></div>`; };
-  ap.innerHTML = `<p class="small muted" style="margin-bottom:10px">${I('grip', 'width=16 style="vertical-align:-3px"')} ${tx('اسحب من المقبض لتغيير ترتيب المحطات — يُحفظ فورًا.', 'Drag the handle to reorder stations — saved instantly.')}</p><div class="grid g2 m1">${block('shared', t('shared'))}${Q.TEAMS.map(tm => block(tm.id, L(tm), tm.color)).join('')}</div>`;
+  const mineP = D().students.filter(st => personalSt(st.id).length);
+  const personal = `<div class="card stack span2"><div class="row between wrap"><h3>${I('star', 'width=18 style="vertical-align:-3px;color:var(--o)"')} ${tx('مهام خاصة بطالب', 'Tasks for one student')}</h3><button class="btn sm" data-newp>${I('plus')} ${tx('مهمة لطالب', 'Task for a student')}</button></div>
+    <p class="tiny muted">${tx('مهمة يراها طالب واحد فقط، في «رحلتي» تحت «مهام خاصة بك». تُسلَّم وتُقيَّم مثل أي محطة.', 'Seen by one student only, under “Tasks just for you” in their journey. Submitted and graded like any station.')}</p>
+    ${mineP.length ? mineP.map(st => `<div class="stack" style="gap:6px"><b class="small">${esc(st.name)} <span class="tiny muted">· ${esc(L(team(st.team)) || '')}</span></b><div class="list">${personalSt(st.id).map(x => { const sb = subOf(st.id, x.id);
+      return `<div class="strow"><span class="badge">${I(x.icon)}</span><span class="grow"><b class="small">${esc(L(x) || tx('بدون عنوان', 'Untitled'))}</b><span class="tiny muted" style="display:block">${N(x.steps.length)} ${tx('مهام', 'tasks')} · ${N(x.points || 10)} ${tx('درجة', 'pts')}${x.due ? ' · ' + Q.date(x.due) : ''}${sb ? ' · ' + (sb.status === 'ok' ? tx('مُقيَّمة', 'graded') : sb.status === 'back' ? tx('أُعيدت للتعديل', 'sent back') : tx('سُلِّمت', 'submitted')) : ''}</span></span><span class="row acts"><button class="btn ghost sm" data-ed="${x.id}">${I('pen', 'width=15')}<span class="hm"> ${tx('تعديل', 'Edit')}</span></button></span></div>`; }).join('')}</div></div>`).join('') : `<p class="small muted">${tx('لا توجد مهام خاصة بعد.', 'No personal tasks yet.')}</p>`}</div>`;
+  ap.innerHTML = `<p class="small muted" style="margin-bottom:10px">${I('grip', 'width=16 style="vertical-align:-3px"')} ${tx('اسحب من المقبض لتغيير ترتيب المحطات — يُحفظ فورًا.', 'Drag the handle to reorder stations — saved instantly.')}</p><div class="grid g2 m1">${block('shared', t('shared'))}${Q.TEAMS.map(tm => block(tm.id, L(tm), tm.color)).join('')}${personal}</div>`;
+  $('[data-newp]', ap).onclick = () => pickStudent(tx('مهمة خاصة لمن؟', 'A task for whom?'), (sid) => editStation(null, 'p:' + sid));
   $$('[data-ed]', ap).forEach(b => b.onclick = () => editStation(b.dataset.ed));
   $$('[data-new]', ap).forEach(b => b.onclick = () => editStation(null, b.dataset.new));
   $$('.sortable', ap).forEach(list => sortable(list, (order) => { const tr = list.dataset.tr, all = ST(), idx = all.map((s, i) => s.track === tr ? i : -1).filter(i => i >= 0), objs = order.map(id => all.find(s => s.id === id));
@@ -460,7 +500,7 @@ function editStation(id, track) {
     return '';
   };
   const draw = () => {
-    box.innerHTML = `<div class="row between"><h2>${isNew ? tx('محطة جديدة', 'New station') : tx('تعديل المحطة', 'Edit station')}</h2><button class="iconbtn" data-close aria-label="close">${I('x')}</button></div>
+    box.innerHTML = `<div class="row between"><h2>${isPersonal(s) ? (isNew ? tx('مهمة خاصة جديدة', 'New personal task') : tx('تعديل المهمة الخاصة', 'Edit personal task')) : isNew ? tx('محطة جديدة', 'New station') : tx('تعديل المحطة', 'Edit station')}${isPersonal(s) ? `<span class="tiny muted" style="display:block;font-weight:500">${tx('لـ', 'For')} ${esc(D().students.find(x => 'p:' + x.id === s.track)?.name || '')}</span>` : ''}</h2><button class="iconbtn" data-close aria-label="close">${I('x')}</button></div>
     <div class="grid g2 m1"><label class="field"><span>${tx('العنوان بالعربية', 'Title (Arabic)')}</span><input class="input" data-s="ar" value="${esc(s.ar)}"></label><label class="field"><span>${tx('العنوان بالإنجليزية (اختياري)', 'Title (English, optional)')}</span><input class="input" data-s="en" value="${esc(s.en || '')}" style="direction:ltr"></label>
       <label class="field"><span>${tx('تُفتح يوم', 'Opens on')}</span><input class="input" type="date" data-s="opens" value="${s.opens || ''}"></label><label class="field"><span>${tx('موعد التسليم', 'Due date')}</span><input class="input" type="date" data-s="due" value="${s.due || ''}"></label>
       <label class="field"><span>${tx('درجة المحطة', 'Station points')}</span><input class="input" type="number" min="1" max="100" data-s="points" value="${s.points || 10}"></label>

@@ -26,6 +26,19 @@ Q.api = (() => {
     adminUser: (u) => rpc('q_admin_user', { tok: tok(), u }),
     recAdd: async (blob, name) => rpc('q_rec_add', { tok: tok(), name, mime: blob.type || 'audio/webm', data: await toB64(blob) }),
     recGet: (rid) => rpc('q_rec_get', { tok: tok(), rid }),
+    /* project leader's assistant: streams the answer from the "ai" edge function (Gemini); onText gets the text so far */
+    ai: async ({ messages, search, context, signal }, onText) => {
+      const r = await fetch(`${C.SUPABASE_URL.replace(/\/$/, '')}/functions/v1/ai`, { method: 'POST', signal,
+        headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ tok: tok(), messages, search, context }) });
+      if (!r.ok) { let e = {}; try { e = await r.json(); } catch {} throw Object.assign(new Error(e.error || 'ai ' + r.status), { status: r.status, detail: e.detail }); }
+      const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', text = '', sources = [];
+      for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true });
+        let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line.startsWith('data:')) continue;
+          try { const d = JSON.parse(line.slice(5)), c = d.candidates?.[0]; (c?.content?.parts || []).forEach(p => { if (p.text && !p.thought) text += p.text; });
+            (c?.groundingMetadata?.groundingChunks || []).forEach(g => g.web?.uri && !sources.some(x => x.uri === g.web.uri) && sources.push({ uri: g.web.uri, title: g.web.title || g.web.uri }));
+            onText(text, sources); } catch {} } }
+      return { text, sources };
+    },
     /* the Drive upload page (opens in a new tab, signed in with the school Google account) */
     uploadUrl: (station) => `${C.DRIVE_WEBAPP_URL}?st=${encodeURIComponent(station?.id || 'general')}&n=${encodeURIComponent(station ? 'المحطة ' + station.n : 'عام')}&t=${encodeURIComponent(station ? (station.ar || '') : '')}`,
     folderUrl: () => C.DRIVE_WEBAPP_URL ? C.DRIVE_WEBAPP_URL + '?view=1' : '',

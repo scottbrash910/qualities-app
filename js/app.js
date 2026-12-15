@@ -59,7 +59,9 @@ let previewNote = 0;
 const save = () => { if (session?.viewAs) { if (Date.now() - previewNote > 4000) { previewNote = Date.now(); toast(tx('وضع المعاينة — لا يُحفظ أي تغيير', 'Preview mode — nothing is saved')); } return; } if (LIVE) Q.live.sync(db); else try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} };
 const log = (what) => { db.audit.unshift({ at: new Date().toISOString().slice(0, 16).replace('T', ' '), who: me()?.name || '—', what }); if (LIVE) Q.api.log(what); else save(); };
 let liveReady = false;
-const applyVirtues = () => { Object.entries(db.stuVirtue || {}).forEach(([sid, v]) => { const s = db.students.find(x => x.id === sid); if (s && v) s.virtue = v; }); };
+const applyVirtues = () => { Object.entries(db.stuVirtue || {}).forEach(([sid, v]) => { const s = db.students.find(x => x.id === sid); if (s && v) s.virtue = v; });
+  /* groups are editable by the project leader: their list lives with the content, the built-in three are the default */
+  if (Array.isArray(db.teams) && db.teams.length) Q.TEAMS.splice(0, Q.TEAMS.length, ...db.teams); };
 if (!LIVE) applyVirtues();
 async function liveLoad() {
   const out = await Q.live.load(baseDb()); if (!out) return false;
@@ -80,7 +82,10 @@ const virtue = (id) => Q.VIRTUES.find(v => v.id === id);
 const subOf = (sid, st) => db.subs.find(x => x.sid === sid && x.st === st);
 const sharedSt = () => ST().filter(s => s.track === 'shared');
 const trackSt = (tid) => ST().filter(s => s.track === tid);
-const myStations = (stu) => [...sharedSt(), ...trackSt(stu.team)];
+/* personal tasks: a station whose track is "p:<student id>" is seen by that one student only */
+const isPersonal = (s) => String(s?.track || '').startsWith('p:');
+const personalSt = (sid) => trackSt('p:' + sid);
+const myStations = (stu) => [...sharedSt(), ...trackSt(stu.team), ...personalSt(stu.id)];
 const lateBy = (due, at = new Date()) => { if (!due) return 0; const d = Math.ceil((at - new Date(due + 'T23:59:59')) / 864e5); return d > 0 ? d : 0; };
 const lateChip = (n) => n ? `<span class="chip red">${I('calendar', 'width=13')} ${tx(`متأخر ${N(n)} يوم`, `${n} day${n > 1 ? 's' : ''} late`)}</span>` : '';
 const daysTo = (d) => Math.floor((new Date(d + 'T23:59:00') - Q.TODAY) / 864e5);
@@ -95,7 +100,7 @@ function status(stu, s) {
   const sub = subOf(stu.id, s.id); if (sub) return sub.status;
   if (s.forceOpen) return db.drafts[stu.id]?.[s.id] ? 'draft' : 'open';
   const list = s.track === 'shared' ? sharedSt() : trackSt(s.track);
-  const prev = list[list.indexOf(s) - 1] || (s.track !== 'shared' ? sharedSt().at(-1) : null);
+  const prev = isPersonal(s) ? null : list[list.indexOf(s) - 1] || (s.track !== 'shared' ? sharedSt().at(-1) : null); // personal tasks open on their own
   const prevOk = !prev || subOf(stu.id, prev.id)?.status === 'ok';
   if (!prevOk || (s.opens && new Date(s.opens) > Q.TODAY)) return 'locked';
   return db.drafts[stu.id]?.[s.id] ? 'draft' : 'open';
@@ -110,6 +115,56 @@ function sheet(html, onMount, wide) {
   const s = document.createElement('div'); s.className = 'scrim'; s.innerHTML = `<div class="sheet ${wide ? 'wide' : ''}" role="dialog" aria-modal="true"><div class="grab"></div>${html}</div>`;
   s.addEventListener('click', e => { if (e.target === s || e.target.closest('[data-close]')) s.remove(); });
   document.body.append(s); onMount && onMount(s); return s;
+}
+/* ---------------- project leader's AI assistant (Gemini via the "ai" edge function) ---------------- */
+const mdLite = (src) => { // small, safe markdown: everything is escaped first
+  const blocks = String(src).split(/```/); return blocks.map((b, i) => i % 2 ? `<pre><code>${esc(b.replace(/^[a-z]*\n/, ''))}</code></pre>` : esc(b)
+    .replace(/^### (.*)$/gm, '<h4>$1</h4>').replace(/^## (.*)$/gm, '<h3>$1</h3>').replace(/^# (.*)$/gm, '<h3>$1</h3>')
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*(?!\s)(.+?)\*(?!\*)/g, '$1<i>$2</i>').replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/^(?:[-*•] .*(?:\n|$))+/gm, m => `<ul>${m.trim().split('\n').map(l => `<li>${l.replace(/^[-*•] /, '')}</li>`).join('')}</ul>`)
+    .replace(/^(?:\d+[.)] .*(?:\n|$))+/gm, m => `<ol>${m.trim().split('\n').map(l => `<li>${l.replace(/^\d+[.)] /, '')}</li>`).join('')}</ol>`)
+    .split(/\n{2,}/).map(p => /^<(h\d|ul|ol|pre)/.test(p.trim()) ? p : `<p>${p.replace(/\n/g, '<br>')}</p>`).join('')).join('');
+};
+const aiContext = () => [`Today: ${iso(Q.TODAY)}`, `Groups: ${Q.TEAMS.map(tm => `${tm.ar} (${db.students.filter(x => x.team === tm.id).length} students, ${db.sups.filter(x => x.team === tm.id).length} supervisors)`).join('; ')}`,
+  `Shared stations: ${sharedSt().map(x => `${x.n}. ${x.ar}${x.due ? ' (due ' + x.due + ')' : ''}`).join(' | ')}`,
+  ...Q.TEAMS.map(tm => `${tm.ar} stations: ${trackSt(tm.id).map(x => `${x.n}. ${x.ar}`).join(' | ') || '—'}`), `Virtues: ${Q.VIRTUES.map(v => v.ar).join('، ')}`].join('\n');
+function aiBox() {
+  const KEYH = 'q_ai_chat'; let hist = []; try { hist = JSON.parse(localStorage.getItem(KEYH)) || []; } catch {}
+  let search = localStorage.getItem('q_ai_search') !== '0', busy = null;
+  const chips = [[tx('اشرح لي', 'Explain'), tx('اشرح لي ببساطة: ', 'Explain simply: ')], [tx('أفكار', 'Ideas'), tx('أعطني ٥ أفكار مبتكرة لـ ', 'Give me 5 creative ideas for ')], [tx('ابحث', 'Search'), tx('ابحث وأخبرني بأحدث المعلومات عن ', 'Search and tell me the latest on ')], [tx('صياغة', 'Write'), tx('اكتب لي رسالة قصيرة ودودة إلى ', 'Write a short friendly message to ')], [tx('نشاط لمحطة', 'Station activity'), tx('اقترح نشاطًا تفاعليًا لمحطة عن صفة ', 'Suggest an interactive station activity about the virtue of ')]];
+  const sc = sheet(`<div class="aibox"><div class="row between aihead"><div class="row" style="gap:10px"><span class="badge sm aibadge">${I('sparkle')}</span><div><b>${tx('المساعد الذكي', 'AI assistant')}</b><div class="tiny muted">${tx('ابحث، افهم، وفكّر بصوت عالٍ', 'Search, understand, brainstorm')}</div></div></div>
+    <div class="row" style="gap:6px"><button class="iconbtn" data-ainew title="${tx('محادثة جديدة', 'New chat')}" aria-label="${tx('محادثة جديدة', 'New chat')}">${I('refresh')}</button><button class="iconbtn" data-close aria-label="close">${I('x')}</button></div></div>
+    <div class="aimsgs" id="aim"></div>
+    <div class="aichips" id="aic">${chips.map(([l, p]) => `<button class="chip" data-aip="${esc(p)}">${l}</button>`).join('')}</div>
+    <form class="aiform" id="aif"><button type="button" class="iconbtn aiweb ${search ? 'on' : ''}" data-aiweb title="${tx('البحث في الإنترنت', 'Web search')}" aria-label="${tx('البحث في الإنترنت', 'Web search')}">${I('globe')}</button>
+      <textarea id="aiq" rows="1" dir="auto" placeholder="${tx('اسأل أي شيء…', 'Ask anything…')}"></textarea><button class="btn aisend" id="ais" aria-label="${tx('إرسال', 'Send')}">${I('send')}</button></form>
+    <p class="tiny muted aifoot">${tx('يعمل بـ Gemini من جوجل (مجاني). لا تكتب بيانات شخصية للطلاب. قد يخطئ أحيانًا — راجع المهم.', 'Powered by Google Gemini (free). Don’t paste students’ personal data. It can make mistakes — check what matters.')}</p></div>`, null, true);
+  sc.querySelector('.sheet').classList.add('aisheet');
+  const box = $('#aim', sc), q = $('#aiq', sc), btn = $('#ais', sc);
+  const persist = () => { try { localStorage.setItem(KEYH, JSON.stringify(hist.slice(-40))); } catch {} };
+  const bubble = (m) => `<div class="aimsg ${m.role}"><div class="aibub" dir="auto">${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : (m.text ? mdLite(m.text) : '<span class="aidots"><i></i><i></i><i></i></span>')}${m.sources?.length ? `<div class="aisrc">${m.sources.slice(0, 5).map((x, i) => `<a href="${esc(x.uri)}" target="_blank" rel="noopener">${N(i + 1)}. ${esc(x.title)}</a>`).join('')}</div>` : ''}${m.err ? `<p class="aierr">${esc(m.err)}</p>` : ''}</div>${m.role === 'model' && m.text && !m.live ? `<button class="aicopy" data-aicopy="${hist.indexOf(m)}">${tx('نسخ', 'Copy')}</button>` : ''}</div>`;
+  const draw = () => { box.innerHTML = hist.length ? hist.map(bubble).join('') : `<div class="aiempty">${I('sparkle', 'width=30')}<p>${tx('أهلًا! اسألني عن أي شيء — أبحث لك، أشرح، أو نفكّر معًا في أفكار للمشروع.', 'Hi! Ask me anything — I can search, explain, or brainstorm ideas for the project with you.')}</p></div>`;
+    $('#aic', sc).style.display = hist.length ? 'none' : ''; box.scrollTop = box.scrollHeight;
+    $$('[data-aicopy]', sc).forEach(b => b.onclick = () => navigator.clipboard?.writeText(hist[+b.dataset.aicopy].text).then(() => toast(t('copied')))); };
+  const grow = () => { q.style.height = 'auto'; q.style.height = Math.min(q.scrollHeight, 140) + 'px'; };
+  const setBusy = (b) => { busy = b; btn.innerHTML = b ? I('x') : I('send'); btn.setAttribute('aria-label', b ? tx('إيقاف', 'Stop') : tx('إرسال', 'Send')); };
+  async function ask(text) {
+    if (!text.trim() || busy) return; if (!LIVE) return toast(tx('المساعد يعمل في النسخة الحقيقية فقط', 'The assistant works in the live app only'));
+    hist.push({ role: 'user', text: text.trim() }); const m = { role: 'model', text: '', live: true }; hist.push(m); q.value = ''; grow(); draw();
+    const ctl = new AbortController(); setBusy(ctl); let last = 0;
+    try { await Q.api.ai({ messages: hist.filter(x => x !== m && x.text).map(x => ({ role: x.role, text: x.text })), search, context: aiContext(), signal: ctl.signal }, (txt, src) => { m.text = txt; m.sources = src; if (Date.now() - last > 60) { last = Date.now(); draw(); } });
+      if (!m.text) m.err = tx('لم يصل رد. جرّب مرة أخرى.', 'No answer came back. Try again.'); }
+    catch (e) { if (e.name !== 'AbortError') m.err = e.message === 'no_key' ? tx('المساعد لم يُفعَّل بعد — ينقصه مفتاح Gemini.', 'The assistant isn’t switched on yet — the Gemini key is missing.') : e.status === 429 ? tx('وصلنا للحد المجاني مؤقتًا. انتظر دقيقة ثم أعد المحاولة.', 'Free limit reached for now. Wait a minute and try again.') : e.message === 'not_allowed' ? tx('المساعد متاح لقائد المشروع فقط.', 'Only the project leader can use the assistant.') : tx('تعذّر الاتصال بالمساعد. تحقق من الإنترنت وحاول مرة أخرى.', 'Couldn’t reach the assistant. Check the internet and try again.'); }
+    delete m.live; setBusy(null); persist(); draw();
+  }
+  $('#aif', sc).onsubmit = (e) => { e.preventDefault(); if (busy) { busy.abort(); return; } ask(q.value); };
+  q.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#aif', sc).requestSubmit(); } };
+  q.oninput = grow;
+  $$('[data-aip]', sc).forEach(b => b.onclick = () => { q.value = b.dataset.aip; grow(); q.focus(); q.setSelectionRange(q.value.length, q.value.length); });
+  $('[data-aiweb]', sc).onclick = (e) => { search = !search; localStorage.setItem('q_ai_search', search ? '1' : '0'); e.currentTarget.classList.toggle('on', search); toast(search ? tx('البحث في الإنترنت: مُفعّل', 'Web search: on') : tx('البحث في الإنترنت: متوقف', 'Web search: off')); };
+  $('[data-ainew]', sc).onclick = () => { if (busy) busy.abort(); hist = []; persist(); draw(); q.focus(); };
+  draw(); setTimeout(() => q.focus(), 50);
 }
 function confetti() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -154,7 +209,7 @@ async function exitViewAs() {
   location.hash = 'admin'; render(); scrollTo(0, 0);
 }
 const topbar = (extra = '') => `${session?.viewAs ? `<div class="viewbar">${I('eye', 'width=16')} <span class="grow">${tx('معاينة كـ', 'Viewing as')} <b>${esc(me()?.name || '')}</b> · ${esc(roleName(session.role))} · ${tx('للعرض فقط', 'read-only')}</span><button data-exitview>${tx('إنهاء المعاينة', 'Exit preview')}</button></div>` : ''}<header class="top"><img class="seal" src="icons/gpis-logo.png" alt="GPIS"><div class="grow"><div class="t1">${t('appName')}</div><div class="t2">${t('appSub')}</div></div>
-  ${extra}${session ? `<button class="iconbtn" data-howto aria-label="${t('howTo')}">${I('help')}</button>` : ''}${session && ['student', 'sup'].includes(session.role) ? `<button class="iconbtn" data-account aria-label="${t('account')}">${I('lock')}</button>` : ''}<button class="langbtn" data-lang>${t('lang')}</button><button class="iconbtn" data-logout aria-label="${t('logout')}">${I('logout')}</button></header>`;
+  ${extra}${session?.role === 'owner' && !session.viewAs ? `<button class="iconbtn aibtn" data-ai aria-label="${tx('المساعد الذكي', 'AI assistant')}" title="${tx('المساعد الذكي', 'AI assistant')}">${I('sparkle')}</button>` : ''}${session ? `<button class="iconbtn" data-howto aria-label="${t('howTo')}">${I('help')}</button>` : ''}${session && ['student', 'sup'].includes(session.role) ? `<button class="iconbtn" data-account aria-label="${t('account')}">${I('lock')}</button>` : ''}<button class="langbtn" data-lang>${t('lang')}</button><button class="iconbtn" data-logout aria-label="${t('logout')}">${I('logout')}</button></header>`;
 const tabsBar = (list, on, attr) => `<div class="tabs">${list.map(([k, label, ic]) => `<button data-${attr}="${k}" class="${k === on ? 'on' : ''}">${ic ? I(ic) + ' ' : ''}${label}</button>`).join('')}</div>`;
 /* tiny IndexedDB store for videos uploaded in demo mode */
 Q.idb = { db: null, open() { return this.db ||= new Promise((res, rej) => { const r = indexedDB.open('qualities', 1); r.onupgradeneeded = () => r.result.createObjectStore('blobs'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
@@ -388,6 +443,7 @@ function viewJourney() {
   const done = db.subs.filter(x => x.sid === stu.id && x.status === 'ok').length, total = myStations(stu).length;
   stuShell(`<main class="stack-lg dgrid"><section class="card stack span2"><div class="row between"><h2>${t('journey')}</h2><b>${N(done)}/${N(total)}</b></div><div class="bar"><i style="width:${done / total * 100}%"></i></div></section>
   <section class="stack"><h3>${t('shared')}</h3>${Q.V.mirrorStops(stu, null)}${road(sharedSt())}</section>
+  ${personalSt(stu.id).length ? `<section class="stack"><h3>${I('star', 'width=18 style="vertical-align:-3px;color:var(--o)"')} ${tx('مهام خاصة بك', 'Tasks just for you')}</h3>${road(personalSt(stu.id))}</section>` : ''}
   <section class="stack"><h3>${t('teamTrack')}: <span style="color:${tm.color}">${esc(L(tm))}</span></h3>${road(trackSt(stu.team))}</section></main>`, 'journey');
   $$('[data-st]').forEach(b => b.onclick = () => { const s = station(b.dataset.st), st = status(stu, s);
     if (st === 'locked') return sheet(`<div class="stack" style="text-align:center"><span class="badge" style="margin:auto">${I('lock')}</span><h3>${esc(L(s))}</h3><p class="muted">${s.opens && new Date(s.opens) > Q.TODAY ? t('opensOn', { d: Q.date(s.opens) }) : tx('تُفتح بعد اعتماد المحطة السابقة.', 'Opens after the previous station is approved.')}</p><button class="btn block" data-close>OK</button></div>`);
@@ -740,6 +796,7 @@ document.addEventListener('click', e => {
   const rp = e.target.closest('[data-recplay]'); if (rp) { rp.disabled = true; Q.api.recGet(rp.dataset.recplay).then(r => { if (!r) return toast('—'); const a = new Audio(`data:${r.mime};base64,${r.data}`); a.play(); }).finally(() => { rp.disabled = false; }); }
   if (e.target.closest('[data-exitview]') || (session?.viewAs && e.target.closest('[data-logout]'))) { exitViewAs(); return; }
   if (e.target.closest('[data-viewas]')) viewAsPicker();
+  if (e.target.closest('[data-ai]')) aiBox();
   if (e.target.closest('[data-logout]')) { if (LIVE) { Q.api.logout(); liveReady = false; db = baseDb(); } session = null; try { localStorage.removeItem('q_session'); sessionStorage.removeItem('q_session'); } catch {} location.hash = ''; render(); }
   if (e.target.closest('[data-howto]')) howTo();
   if (e.target.closest('[data-install]')) install();
@@ -751,7 +808,7 @@ document.documentElement.lang = Q.lang; document.documentElement.dir = AR() ? 'r
 
 /* shared core for js/panels.js */
 Q.V = Q.V || {};
-Q.C = { LIVE, baseDb, $, $$, esc, t, L, I, N, AR, tx, pct, root, iso, get db() { return db; }, set db(v) { db = v; }, seed, save, log, get session() { return session; }, me, ST, team, station, virtue, subOf, sharedSt, trackSt, myStations,
+Q.C = { LIVE, baseDb, $, $$, esc, t, L, I, N, AR, tx, pct, root, iso, get db() { return db; }, set db(v) { db = v; }, seed, save, log, get session() { return session; }, me, ST, team, station, virtue, subOf, sharedSt, trackSt, myStations, isPersonal, personalSt,
   daysTo, lateBy, lateChip, revWeek, revStreak, initials, gradeSum, gradeMax, listensOf, recitesOf, criteria, status, stChip, toast, sheet, confetti, chev, backI, topbar, tabsBar, stuShell, tabbar, honorBoard, honorCard, bindHonor, fileRow, go, render, renderStep, teamPct };
 async function refresh() { if (!LIVE || !session?.token || Q.live.pending() || document.querySelector('.scrim,.ctour') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
   if (await liveLoad().catch(() => false)) render(); }
@@ -762,5 +819,11 @@ Q.boot = async () => {
   if (LIVE && session?.token) { root.innerHTML = `<div class="login"><div class="cover"><div class="seal" style="margin:auto"><img src="icons/gpis-logo.png" alt=""></div><h1>${t('appName')}</h1><p>…</p></div></div>`;
     try { if (!await liveLoad()) { session = null; try { localStorage.removeItem('q_session'); sessionStorage.removeItem('q_session'); } catch {} } }
     catch { root.innerHTML = `<div class="login"><div class="cover"><h1>${t('appName')}</h1><p>${tx('لا يوجد اتصال بالإنترنت', 'No internet connection')}</p><button class="btn o" onclick="location.reload()">${tx('أعد المحاولة', 'Retry')}</button></div></div>`; return; } }
-  render(); if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); };
+  render(); if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    /* always run the newest version: check for an update whenever the app comes back to the screen, and reload once when a new one takes over */
+    const had = !!navigator.serviceWorker.controller; let done = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !done) { done = true; location.reload(); } });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+  }).catch(() => {}); };
 }

@@ -2,7 +2,7 @@
    Each part has one writer: a student writes "stu:<id>", supervisors write grades "grd:<student>", the project leader writes "content" and accounts. */
 window.Q = window.Q || {};
 Q.live = (() => {
-  const CONTENT = ['content', 'ayat', 'criteria', 'challenges', 'saRounds', 'library', 'settings', 'stuAyat', 'stuVirtue'];
+  const CONTENT = ['content', 'ayat', 'criteria', 'challenges', 'saRounds', 'library', 'settings', 'stuAyat', 'stuVirtue', 'teams'];
   const PER = ['drafts', 'listens', 'recites', 'reps', 'ch', 'mirrors', 'review', 'toured', 'notified'];
   const GRADE = ['status', 'grade', 'rubric', 'comment', 'by', 'byAt'];
   let last = {}, timer = null, role = null, myId = null, busy = Promise.resolve();
