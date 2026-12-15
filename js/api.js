@@ -28,18 +28,20 @@ Q.api = (() => {
     recGet: (rid) => rpc('q_rec_get', { tok: tok(), rid }),
     /* project leader's assistant (agent): streams one model turn from the "ai" edge function (Gemini).
        Keeps the model's parts exactly as sent (function calls and their thought signatures must go back unchanged). */
-    ai: async ({ contents, guide, signal }, onText) => {
+    ai: async ({ contents, guide, signal, lite }, onText) => {
       const r = await fetch(`${C.SUPABASE_URL.replace(/\/$/, '')}/functions/v1/ai`, { method: 'POST', signal,
-        headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ tok: tok(), contents, guide }) });
+        headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ tok: tok(), contents, guide, lite }) });
       if (!r.ok) { let e = {}; try { e = await r.json(); } catch {} throw Object.assign(new Error(e.error || 'ai ' + r.status), { status: r.status, detail: e.detail }); }
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', text = '', docs = []; const parts = [];
       const addText = (p) => { const last = parts.at(-1); if (last && 'text' in last && !last.functionCall && !p.thoughtSignature) last.text += p.text; else parts.push({ ...p }); text += p.text; };
-      for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true });
+      let wd; const watch = () => { clearTimeout(wd); wd = setTimeout(() => rd.cancel('stall').catch(() => {}), 40000); }; watch(); // nothing for 40 s: give up on this stream
+      for (;;) { const { value, done } = await rd.read(); if (done) break; watch(); buf += dec.decode(value, { stream: true });
         let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line.startsWith('data:')) continue;
           let d; try { d = JSON.parse(line.slice(5)); } catch { continue; }
-          if (d.qdocs) { docs = d.qdocs; continue; } if (d.qerror) { if (!parts.length) throw new Error('stream'); continue; }
+          if (d.qdocs) { docs = d.qdocs; continue; } if (d.qerror) { if (!parts.length) { clearTimeout(wd); throw new Error('stall'); } continue; }
           (d.candidates?.[0]?.content?.parts || []).forEach(p => { if (p.thought) return; if (p.functionCall) parts.push(p); else if (typeof p.text === 'string') addText(p); else if (p.thoughtSignature) parts.push(p); });
           onText(text, docs); } }
+      clearTimeout(wd); if (!parts.length && !signal?.aborted) throw new Error('stall');
       return { text, parts, docs, calls: parts.filter(p => p.functionCall).map(p => p.functionCall) };
     },
     aiSearch: async (query) => {

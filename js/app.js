@@ -172,15 +172,16 @@ function aiBox() {
     try {
       for (let step = 0; step < 6; step++) {
         const m = { role: 'model', parts: [], ui: [], live: true }; hist.push(m); draw(); let last = 0;
-        const r = await Q.api.ai({ contents: hist.filter(x => x !== m && x.parts?.length).map(x => ({ role: x.role, parts: x.parts })), guide: Q.aiGuide?.() || '', signal: ctl.signal },
+        const call = (lite) => Q.api.ai({ contents: hist.filter(x => x !== m && x.parts?.length).map(x => ({ role: x.role, parts: x.parts })), guide: Q.aiGuide?.() || '', signal: ctl.signal, lite },
           (txt, docs) => { m.parts = [{ text: txt }]; m.docs = docs; if (Date.now() - last > 50) { last = Date.now(); draw(); } });
+        let r; try { r = await call(false); } catch (e) { if (e.message !== 'stall' || ctl.signal.aborted) throw e; m.parts = []; draw(); r = await call(true); } // stalled: retry once with the faster model
         m.parts = r.parts; m.docs = r.docs; delete m.live;
         if (!r.calls.length) { if (!r.text) m.err = tx('لم يصل رد. جرّب مرة أخرى.', 'No answer came back. Try again.'); break; }
         const responses = []; for (const c of r.calls) responses.push({ functionResponse: { name: c.name, response: { result: await runCall(c, m) } } });
         hist.push({ role: 'user', parts: responses }); draw();
       }
     } catch (e) { const m = hist.at(-1)?.role === 'model' ? hist.at(-1) : (hist.push({ role: 'model', parts: [], ui: [] }), hist.at(-1)); delete m.live;
-      if (e.name !== 'AbortError') m.err = e.message === 'no_key' ? tx('المساعد لم يُفعَّل بعد — ينقصه مفتاح Gemini.', 'The assistant isn’t switched on yet — the Gemini key is missing.') : e.status === 429 ? tx('وصلنا للحد المجاني مؤقتًا. انتظر دقيقة ثم أعد المحاولة.', 'Free limit reached for now. Wait a minute and try again.') : e.message === 'not_allowed' ? tx('المساعد متاح لقائد المشروع فقط.', 'Only the project leader can use the assistant.') : tx('تعذّر الاتصال بالمساعد. تحقق من الإنترنت وحاول مرة أخرى.', 'Couldn’t reach the assistant. Check the internet and try again.'); }
+      if (e.name !== 'AbortError') m.err = e.message === 'no_key' ? tx('المساعد لم يُفعَّل بعد — ينقصه مفتاح Gemini.', 'The assistant isn’t switched on yet — the Gemini key is missing.') : e.status === 429 ? tx('وصلنا للحد المجاني مؤقتًا. انتظر دقيقة ثم أعد المحاولة.', 'Free limit reached for now. Wait a minute and try again.') : e.message === 'not_allowed' ? tx('المساعد متاح لقائد المشروع فقط.', 'Only the project leader can use the assistant.') : e.message === 'stall' ? tx('تأخّر الرد هذه المرة. أعد إرسال سؤالك.', 'The answer took too long this time. Please send your question again.') : tx('تعذّر الاتصال بالمساعد. تحقق من الإنترنت وحاول مرة أخرى.', 'Couldn’t reach the assistant. Check the internet and try again.'); }
     hist = hist.filter(x => !(x.role === 'model' && !x.parts?.length && !x.ui?.length && !x.err));
     setBusy(null); persist(); draw();
   }
