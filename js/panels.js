@@ -711,7 +711,7 @@ function adminAudit(ap) {
     const part = Q.TEAMS.filter(tm => norm(tm.ar).includes(n) || norm(tm.en).includes(n)); return part.length === 1 ? part[0] : null; }; // unclear → ask which group
   const stuQ = (q) => pick(D().students, q, x => x.name), supQ = (q) => pick(D().sups, q, x => x.name);
   const personQ = (q) => { const r = pick([...D().students.map(x => ({ ...x, _k: 'student' })), ...D().sups.map(x => ({ ...x, _k: 'sup' }))], q, x => x.name); if (r.one) r.one = (r.one._k === 'student' ? D().students : D().sups).find(x => x.id === r.one.id); return r; };
-  const need = (what, r) => ({ error: r.many ? `more than one ${what} matches — ask which one` : `no ${what} matches`, ...(r.many ? { candidates: r.many } : { known: (what === 'supervisor' ? D().sups : what === 'person' ? [...D().students, ...D().sups] : D().students).map(x => x.name) }) });
+  const need = (what, r) => ({ error: r.many ? `more than one ${what} matches — ask which one` : `no ${what} matches — names are stored in English letters: find the right person in "known" and call the tool again with that name`, ...(r.many ? { candidates: r.many } : { known: (what === 'supervisor' ? D().sups : what === 'person' ? [...D().students, ...D().sups] : D().students).map(x => x.name) }) });
   const noGroup = () => ({ data: { error: 'no such group', groups: Q.TEAMS.map(x => x.ar) } });
   const virtueOf = (q) => { const n = norm(q); return Q.VIRTUES.find(v => v.id === q || norm(v.ar) === n || norm(v.en).includes(n) || norm(v.ar).includes(n)); };
   const DATE = /^\d{4}-\d{2}-\d{2}$/, okDate = (d) => !d || DATE.test(d), dateErr = { data: { error: 'dates must be YYYY-MM-DD' } };
@@ -724,8 +724,10 @@ function adminAudit(ap) {
   const refresh = () => { if (location.hash.startsWith('#admin')) Q.V.viewAdmin(); };
   const commit = (what) => { save(); log('AI assistant: ' + what); refresh(); return { ok: true }; };
   const trackName = (tr) => tr === 'shared' ? t('shared') : String(tr).startsWith('p:') ? tx('مهمة خاصة لـ ', 'Task for ') + (D().students.find(x => 'p:' + x.id === tr)?.name || '') : L(team(tr)) || tr;
+  const stnNum = (q) => { const n = String(q || '').trim().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)), m = n.match(/^(?:ال)?(?:محطه|محطة|station|stn|رقم|no\.?|#)?\s*(?:رقم\s*)?(\d+)$/i); return m ? m[1] : n; };
   const stationFind = (q, g, stu) => { let tr = null; if (stu) { const r = stuQ(stu); if (!r.one) return { err: need('student', r) }; tr = 'p:' + r.one.id; } else if (g) { const gg = groupOf(g); if (!gg) return { err: noGroup().data }; tr = gg.id; }
-    const pool = ST().filter(x => tr ? x.track === tr : !isPersonal(x)), n = String(q || '').trim().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+    const pool = ST().filter(x => tr ? x.track === tr : !isPersonal(x)); let n = String(q || '').trim().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+    const num = n.match(/^(?:ال)?(?:محطه|محطة|station|stn|رقم|no\.?|#)?\s*(?:رقم\s*)?(\d+)$/i); if (num) n = num[1];
     if (/^\d+$/.test(n)) { const hit = pool.filter(x => x.n === +n); if (hit.length === 1) return { one: hit[0] }; if (hit.length > 1) return { err: { error: 'several tracks have this number — give the group', candidates: hit.map(x => `${trackName(x.track)} ${x.n}. ${x.ar}`) } }; }
     const r = pick(pool, n, x => x.ar + ' ' + (x.en || '')); return r.one ? { one: r.one } : { err: { error: r.many ? 'more than one station matches' : 'no station matches', candidates: r.many || pool.map(x => `${trackName(x.track)} ${x.n}. ${x.ar}`).slice(0, 30), hint: 'give the group and station number' } }; };
   const TYPES = STEP_TYPES.map(x => x[0]);
@@ -776,7 +778,7 @@ function adminAudit(ap) {
       return { data, card: card(`${N(x.n)}. ${esc(x.ar)}`, `<p class="tiny muted">${esc(data.track)} · ${N(data.points)} ${tx('درجة', 'pts')} · ${x.opens ? Q.date(x.opens) : '—'} → ${x.due ? Q.date(x.due) : '—'}</p>${stepLines(x.steps).map(([a, b]) => line(esc(b), a)).join('')}<p class="tiny muted">${tx('سلّمها', 'Submitted')} ${N(data.submitted)} · ${tx('اعتُمدت', 'approved')} ${N(data.approved)}</p>`, 'map') }; },
     pending_reviews() { const p = D().subs.filter(x => x.status === 'sub'); const data = p.map(x => ({ student: D().students.find(s => s.id === x.sid)?.name, station: station(x.st)?.ar, at: x.at, late: x.late || 0 }));
       return { data, card: card(`${tx('بانتظار التقييم', 'Waiting for review')} (${N(p.length)})`, p.map(x => `<a class="ailine" href="#review-${x.id}"><span class="grow tiny"><b>${esc(D().students.find(s => s.id === x.sid)?.name || '')}</b> · ${esc(station(x.st)?.ar || '')}</span>${x.late ? lateChip(x.late) : ''}${chev(14)}</a>`).join('') || empty(tx('لا يوجد شيء بانتظارك ✨', 'Nothing waiting ✨')), 'inbox') }; },
-    get_submission({ student, station: q }) { const r = stuQ(student); if (!r.one) return { data: need('student', r) }; const s = r.one, pool = myStations(s), n = String(q || '').trim();
+    get_submission({ student, station: q }) { const r = stuQ(student); if (!r.one) return { data: need('student', r) }; const s = r.one, pool = myStations(s), n = stnNum(q);
       const x = /^\d+$/.test(n) ? pool.filter(y => y.n === +n) : pool.filter(y => norm(y.ar).includes(norm(n))); if (x.length !== 1) return { data: { error: x.length ? 'several stations match — be more specific' : 'no station matches', stations: pool.map(y => `${trackName(y.track)} ${y.n}. ${y.ar}`) } };
       const stn = x[0], sb = subOf(s.id, stn.id); if (!sb) return { data: { student: s.name, station: stn.ar, status: 'not submitted' } }; const a = sb.answers || {};
       const answers = stn.steps.map((st, k) => ({ task: st.ar, type: st.t, answer: st.t === 'quiz' ? (st.opts?.[a['q' + k]]?.[0] ?? null) : st.t === 'scale' ? a.scale : st.t === 'pillars' ? a.pillars : st.t === 'mission' ? a.mission : a['q' + k] ?? null })).filter(y => y.answer != null);
@@ -881,7 +883,7 @@ function adminAudit(ap) {
       return { confirm: { title: tx('مهمة خاصة جديدة', 'New personal task'), lines: [[tx('الطالب', 'Student'), s.name], [tx('العنوان', 'Title'), title], ...(due ? [[tx('الموعد', 'Due'), Q.date(due)]] : []), [tx('الدرجة', 'Points'), N(points || 10)], ...stepLines(steps)],
         apply() { const tr = 'p:' + s.id; ST().push({ id: 'c' + Date.now().toString(36), track: tr, n: trackSt(tr).length + 1, ar: title, en: '', icon: 'star', opens: '', due: due || '', points: +points || 10, forceOpen: false, goalsAr: [], steps }); commit(`personal task "${title}" for ${s.name}`); return { ok: true, student: s.name, task: title }; } } }; },
     /* ---------- grading ---------- */
-    grade_submission({ student, station: q, decision, grade, comment, scores }) { const r = stuQ(student); if (!r.one) return { data: need('student', r) }; const s = r.one, pool = myStations(s), n = String(q || '').trim();
+    grade_submission({ student, station: q, decision, grade, comment, scores }) { const r = stuQ(student); if (!r.one) return { data: need('student', r) }; const s = r.one, pool = myStations(s), n = stnNum(q);
       const hits = /^\d+$/.test(n) ? pool.filter(y => y.n === +n) : pool.filter(y => norm(y.ar).includes(norm(n))); const subs = hits.map(y => subOf(s.id, y.id)).filter(Boolean);
       if (subs.length !== 1) return { data: { error: subs.length ? 'several submissions match — name the station exactly' : 'this student has no submission for that station', submitted: D().subs.filter(x => x.sid === s.id).map(x => `${station(x.st)?.ar} (${x.status})`) } };
       const x = subs[0], stn = station(x.st), max = stn.points || 10, crit = criteria(stn.track), back = /return|back|اعاد|ارجاع|رجوع/.test(norm(decision || ''));
