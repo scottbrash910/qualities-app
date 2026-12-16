@@ -73,10 +73,15 @@ async function piecesOf(docs: Doc[]): Promise<Piece[]> { // ~1,300-character pas
 let embForm = 0; // the API has two ways of passing the task type and size; remember the one that works
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 class RateLimited extends Error {}
+let winStart = 0, winTok = 0; // free tier: about 30,000 embedding tokens a minute — pace ourselves under it
+async function pace(tok: number, deadline: number) { const now = Date.now(); if (now - winStart > 60000) { winStart = now; winTok = 0; }
+  if (winTok + tok > 24000) { const wait = winStart + 61000 - now; if (now + wait > deadline) throw new RateLimited('pace'); await sleep(wait); winStart = Date.now(); winTok = 0; }
+  winTok += tok; }
 async function embed(texts: string[], task: 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY', titles?: string[], deadline = Date.now() + 25000): Promise<number[][]> {
   const out: number[][] = [];
-  for (let i = 0; i < texts.length; i += 20) { // small batches: the free tier counts every text as one request
-    const part = texts.slice(i, i + 20); let done = false, lastErr = '';
+  for (let i = 0; i < texts.length; i += 8) { // small batches: the free tier counts every text as one request and limits tokens a minute
+    const part = texts.slice(i, i + 8); let done = false, lastErr = '';
+    await pace(Math.ceil(part.reduce((a, t) => a + Math.min(t.length, 8000), 0) / 2) + 50, deadline);
     for (let attempt = 0; attempt < 4 && !done; attempt++) {
       for (let f = embForm; f < 2 && !done; f++) {
         const requests = part.map((text, j) => f === 0
@@ -85,12 +90,12 @@ async function embed(texts: string[], task: 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QU
         const r = await fetch(`${G}${EMB}:batchEmbedContents`, { method: 'POST', signal: AbortSignal.timeout(30000), headers: { 'content-type': 'application/json', 'x-goog-api-key': KEY! }, body: JSON.stringify({ requests }) }).catch(e => ({ ok: false, status: 0, text: async () => String(e) } as Response));
         if (r.ok) { const d = await r.json(); (d.embeddings || []).forEach((e: { values: number[] }) => out.push(e.values)); embForm = f; done = true; break; }
         lastErr = `${r.status} ${(await r.text()).slice(0, 1500)}`;
-        if (r.status === 429) { const m = lastErr.match(/retryDelay"?\s*:\s*"(\d+(?:\.\d+)?)s/); const wait = (m ? +m[1] : 20) * 1000 + 500;
+        if (r.status === 429) { const m = lastErr.match(/retryDelay"?\s*:\s*"(\d+(?:\.\d+)?)s/) || lastErr.match(/retry in (\d+(?:\.\d+)?)s/); const wait = (m ? +m[1] : 30) * 1000 + 500; winStart = Date.now(); winTok = 24000;
           if (Date.now() + wait > deadline) throw new RateLimited(lastErr); await sleep(wait); break; } // wait for the free quota, then try again
         if (r.status !== 400) break;
       }
     }
-    if (!done) throw new Error('embed ' + lastErr);
+    if (!done) throw lastErr.startsWith('429') ? new RateLimited(lastErr) : new Error('embed ' + lastErr);
   }
   return out;
 }
@@ -102,7 +107,7 @@ async function index(pcs: Piece[], budget = 120000) { // embed only passages tha
   const keep = [...new Set(pcs.map(p => p.h))], todo = pcs.filter((p, i) => !have.has(p.h) && pcs.findIndex(q => q.h === p.h) === i);
   let added = 0, stopped = '';
   { const r = await sr('q_ai_chunks_sync', { keep, add_rows: [] }); if (!r.ok) throw new Error('store ' + r.status + ' ' + (await r.text()).slice(0, 300)); }
-  for (let i = 0; i < todo.length; i += 20) { const part = todo.slice(i, i + 20);
+  for (let i = 0; i < todo.length; i += 16) { const part = todo.slice(i, i + 16);
     if (Date.now() > deadline - 15000) { stopped = 'time'; break; }
     let vs: number[][]; try { vs = await embed(part.map(p => p.body), 'RETRIEVAL_DOCUMENT', part.map(p => p.title), deadline - 10000); } catch (e) { if (e instanceof RateLimited) { stopped = 'rate'; break; } throw e; }
     const rows = part.map((p, j) => ({ doc: p.title, url: p.url, pos: p.pos, h: p.h, body: p.body, emb: vs[j] }));
