@@ -71,17 +71,24 @@ async function piecesOf(docs: Doc[]): Promise<Piece[]> { // ~1,300-character pas
 
 /* ---------- embeddings (Gemini) and the vector table (pgvector, service role only) ---------- */
 let embForm = 0; // the API has two ways of passing the task type and size; remember the one that works
-async function embed(texts: string[], task: 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY', titles?: string[]): Promise<number[][]> {
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+class RateLimited extends Error {}
+async function embed(texts: string[], task: 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY', titles?: string[], deadline = Date.now() + 25000): Promise<number[][]> {
   const out: number[][] = [];
-  for (let i = 0; i < texts.length; i += 90) {
-    const part = texts.slice(i, i + 90); let done = false, lastErr = '';
-    for (let f = embForm; f < 2 && !done; f++) {
-      const requests = part.map((text, j) => f === 0
-        ? { model: 'models/' + EMB, content: { parts: [{ text: text.slice(0, 8000) }] }, taskType: task, outputDimensionality: DIM, ...(task === 'RETRIEVAL_DOCUMENT' && titles ? { title: titles[i + j] } : {}) }
-        : { model: 'models/' + EMB, content: { parts: [{ text: text.slice(0, 8000) }] }, embedContentConfig: { taskType: task, outputDimensionality: DIM } });
-      const r = await fetch(`${G}${EMB}:batchEmbedContents`, { method: 'POST', signal: AbortSignal.timeout(30000), headers: { 'content-type': 'application/json', 'x-goog-api-key': KEY! }, body: JSON.stringify({ requests }) }).catch(e => ({ ok: false, status: 0, text: async () => String(e) } as Response));
-      if (r.ok) { const d = await r.json(); (d.embeddings || []).forEach((e: { values: number[] }) => out.push(e.values)); embForm = f; done = true; }
-      else { lastErr = `${r.status} ${(await r.text()).slice(0, 300)}`; if (r.status !== 400) break; }
+  for (let i = 0; i < texts.length; i += 20) { // small batches: the free tier counts every text as one request
+    const part = texts.slice(i, i + 20); let done = false, lastErr = '';
+    for (let attempt = 0; attempt < 4 && !done; attempt++) {
+      for (let f = embForm; f < 2 && !done; f++) {
+        const requests = part.map((text, j) => f === 0
+          ? { model: 'models/' + EMB, content: { parts: [{ text: text.slice(0, 8000) }] }, taskType: task, outputDimensionality: DIM, ...(task === 'RETRIEVAL_DOCUMENT' && titles ? { title: titles[i + j] } : {}) }
+          : { model: 'models/' + EMB, content: { parts: [{ text: text.slice(0, 8000) }] }, embedContentConfig: { taskType: task, outputDimensionality: DIM } });
+        const r = await fetch(`${G}${EMB}:batchEmbedContents`, { method: 'POST', signal: AbortSignal.timeout(30000), headers: { 'content-type': 'application/json', 'x-goog-api-key': KEY! }, body: JSON.stringify({ requests }) }).catch(e => ({ ok: false, status: 0, text: async () => String(e) } as Response));
+        if (r.ok) { const d = await r.json(); (d.embeddings || []).forEach((e: { values: number[] }) => out.push(e.values)); embForm = f; done = true; break; }
+        lastErr = `${r.status} ${(await r.text()).slice(0, 1500)}`;
+        if (r.status === 429) { const m = lastErr.match(/retryDelay"?\s*:\s*"(\d+(?:\.\d+)?)s/); const wait = (m ? +m[1] : 20) * 1000 + 500;
+          if (Date.now() + wait > deadline) throw new RateLimited(lastErr); await sleep(wait); break; } // wait for the free quota, then try again
+        if (r.status !== 400) break;
+      }
     }
     if (!done) throw new Error('embed ' + lastErr);
   }
@@ -89,27 +96,29 @@ async function embed(texts: string[], task: 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QU
 }
 const sr = (fn: string, body: unknown, ms = 20000) => fetch(`${SB_URL}/rest/v1/rpc/${fn}`, { method: 'POST', signal: AbortSignal.timeout(ms), headers: { apikey: SB_SR, Authorization: `Bearer ${SB_SR}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
 let indexing: Promise<unknown> | null = null, readySig = '';
-async function index(pcs: Piece[]) { // embed only passages that are new or changed, drop the ones that are gone
+async function index(pcs: Piece[], budget = 120000) { // embed only passages that are new or changed, drop the ones that are gone; stops politely at the time budget
+  const deadline = Date.now() + budget;
   const have = new Set<string>(await sr('q_ai_chunks_hashes', {}).then(r => r.ok ? r.json() : []).catch(() => []));
   const keep = [...new Set(pcs.map(p => p.h))], todo = pcs.filter((p, i) => !have.has(p.h) && pcs.findIndex(q => q.h === p.h) === i);
-  let added = 0;
-  for (let i = 0; i < todo.length; i += 60) { const part = todo.slice(i, i + 60);
-    const vs = await embed(part.map(p => p.body), 'RETRIEVAL_DOCUMENT', part.map(p => p.title));
+  let added = 0, stopped = '';
+  { const r = await sr('q_ai_chunks_sync', { keep, add_rows: [] }); if (!r.ok) throw new Error('store ' + r.status + ' ' + (await r.text()).slice(0, 300)); }
+  for (let i = 0; i < todo.length; i += 20) { const part = todo.slice(i, i + 20);
+    if (Date.now() > deadline - 15000) { stopped = 'time'; break; }
+    let vs: number[][]; try { vs = await embed(part.map(p => p.body), 'RETRIEVAL_DOCUMENT', part.map(p => p.title), deadline - 10000); } catch (e) { if (e instanceof RateLimited) { stopped = 'rate'; break; } throw e; }
     const rows = part.map((p, j) => ({ doc: p.title, url: p.url, pos: p.pos, h: p.h, body: p.body, emb: vs[j] }));
     const r = await sr('q_ai_chunks_sync', { keep, add_rows: rows }, 60000); if (!r.ok) throw new Error('store ' + r.status + ' ' + (await r.text()).slice(0, 300)); added += rows.length; }
-  if (!todo.length) { const r = await sr('q_ai_chunks_sync', { keep, add_rows: [] }); if (!r.ok) throw new Error('store ' + r.status); }
-  return { passages: keep.length, embedded: added };
+  return { passages: keep.length, embedded: added, remaining: todo.length - added, ...(stopped ? { paused: stopped } : {}) };
 }
 const sigOf = (pcs: Piece[]) => pcs.map(p => p.h).join('').slice(0, 64) + ':' + pcs.length;
 function ensureIndex(pcs: Piece[]) { // checks once per change of the documents; builds in the background if needed
   const sig = sigOf(pcs); if (!SB_SR || !KEY || sig === readySig || indexing) return;
-  indexing = index(pcs).then(() => { readySig = sig; }).catch(e => console.error('index', e)).finally(() => { indexing = null; });
+  indexing = index(pcs, 100000).then((r: any) => { if (!r.remaining) readySig = sig; }).catch(e => console.error('index', e)).finally(() => { indexing = null; });
   // @ts-ignore EdgeRuntime exists on Supabase
   try { EdgeRuntime.waitUntil(indexing); } catch { /* local run */ }
 }
 async function semantic(query: string, k = 14): Promise<{ title: string; body: string; score: number }[]> {
   if (!SB_SR || !query.trim()) return [];
-  const [v] = await embed([query.slice(0, 4000)], 'RETRIEVAL_QUERY');
+  const [v] = await embed([query.slice(0, 4000)], 'RETRIEVAL_QUERY', undefined, Date.now() + 2500); // never make her wait for the free quota: fall back to keywords instead
   const r = await sr('q_ai_match', { q: JSON.stringify(v), k }, 8000); if (!r.ok) throw new Error('match ' + r.status);
   return (await r.json()).map((x: any) => ({ title: x.doc, body: x.body, score: x.score }));
 }
@@ -148,7 +157,7 @@ Deno.serve(async (req) => {
       if (!SB_SR) return json({ error: 'no_service_role' }, 500);
       if (indexing) await indexing.catch(() => {});
       const pcs = await piecesOf((kb.docs || []).filter((d: Doc) => d && d.title));
-      try { const r = await index(pcs); readySig = sigOf(pcs); return json({ ok: true, documents: (kb.docs || []).length, ...r }); } catch (e) { return json({ error: String((e as Error).message || e) }, 502); }
+      try { const r = await index(pcs); if (!r.remaining) readySig = sigOf(pcs); return json({ ok: true, documents: (kb.docs || []).length, ...r }); } catch (e) { return json({ error: String((e as Error).message || e) }, 502); }
     }
     if (mode === 'search') { // web search for the agent's web_search tool: one grounded answer, not streamed
       for (const model of MODELS) { const r = await fetch(`${G}${model}:generateContent`, { method: 'POST', signal: AbortSignal.timeout(40000), headers: { 'content-type': 'application/json', 'x-goog-api-key': KEY },
