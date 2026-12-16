@@ -49,7 +49,7 @@ Q.STR = {
   empty: ['لا يوجد شيء بانتظارك الآن ✨', 'Nothing waiting for you ✨'],
   // principal
   dash: ['لوحة المديرة', "Principal's dashboard"], participation: ['نسبة المشاركة', 'Participation'], completion: ['إنجاز المحطات', 'Stations completed'],
-  happiness: ['مؤشّر السعادة', 'Happiness index'], recitation: ['دقائق التلاوة', 'Recitation minutes'], byTeam: ['الإنجاز حسب الفريق', 'Completion by team'],
+  happiness: ['مؤشّر السعادة', 'Happiness index'], recitation: ['الاستماع والتسميع', 'Quran listens & recitations'], byTeam: ['الإنجاز حسب الفريق', 'Completion by team'],
   spotlight: ['أعمال مميّزة', 'Spotlight work'], kpis: ['مؤشرات نجاح المشروع', 'Project success KPIs'], activity: ['النشاط آخر ١٤ يومًا', 'Activity, last 14 days'],
   // admin
   admin: ['لوحة قائد المشروع', 'Project leader panel'], students: ['الطلاب', 'Students'], supervisors: ['المشرفون', 'Supervisors'], stations: ['المحطات', 'Stations'],

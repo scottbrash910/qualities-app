@@ -28,9 +28,9 @@ Q.api = (() => {
     recGet: (rid) => rpc('q_rec_get', { tok: tok(), rid }),
     /* project leader's assistant (agent): streams one model turn from the "ai" edge function (Gemini).
        Keeps the model's parts exactly as sent (function calls and their thought signatures must go back unchanged). */
-    ai: async ({ contents, guide, signal, lite }, onText) => {
+    ai: async ({ contents, guide, tools, today, signal, lite }, onText) => {
       const r = await fetch(`${C.SUPABASE_URL.replace(/\/$/, '')}/functions/v1/ai`, { method: 'POST', signal,
-        headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ tok: tok(), contents, guide, lite }) });
+        headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ tok: tok(), contents, guide, tools, today, lite }) });
       if (!r.ok) { let e = {}; try { e = await r.json(); } catch {} throw Object.assign(new Error(e.error || 'ai ' + r.status), { status: r.status, detail: e.detail }); }
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', text = '', docs = []; const parts = [];
       const addText = (p) => { const last = parts.at(-1); if (last && 'text' in last && !last.functionCall && !p.thoughtSignature) last.text += p.text; else parts.push({ ...p }); text += p.text; };
@@ -48,6 +48,11 @@ Q.api = (() => {
       const r = await fetch(`${C.SUPABASE_URL.replace(/\/$/, '')}/functions/v1/ai`, { method: 'POST',
         headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ tok: tok(), mode: 'search', query }) });
       return r.ok ? r.json() : { error: 'search_failed' };
+    },
+    aiIndex: async () => { // rebuild the assistant's meaning-based search index from the project documents
+      const r = await fetch(`${C.SUPABASE_URL.replace(/\/$/, '')}/functions/v1/ai`, { method: 'POST',
+        headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ tok: tok(), mode: 'index' }) });
+      return r.ok ? r.json() : { error: 'index_failed', status: r.status };
     },
     /* the Drive upload page (opens in a new tab, signed in with the school Google account) */
     uploadUrl: (station) => `${C.DRIVE_WEBAPP_URL}?st=${encodeURIComponent(station?.id || 'general')}&n=${encodeURIComponent(station ? 'المحطة ' + station.n : 'عام')}&t=${encodeURIComponent(station ? (station.ar || '') : '')}`,
