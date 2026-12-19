@@ -56,7 +56,8 @@ function seed() {
 }
 let db; if (LIVE) db = baseDb(); else { try { db = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!db) { db = seed(); try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} } }
 let previewNote = 0;
-const save = () => { if (session?.viewAs) { if (Date.now() - previewNote > 4000) { previewNote = Date.now(); toast(tx('وضع المعاينة — لا يُحفظ أي تغيير', 'Preview mode — nothing is saved')); } return; } if (LIVE) Q.live.sync(db); else try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} };
+const inPreview = () => { if (!session?.viewAs) return false; if (Date.now() - previewNote > 4000) { previewNote = Date.now(); toast(tx('وضع المعاينة — لا يُحفظ أي تغيير', 'Preview mode — nothing is saved')); } return true; }; // owner previewing as someone: nothing reaches their data
+const save = () => { if (inPreview()) return; if (LIVE) Q.live.sync(db); else try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} };
 const log = (what) => { db.audit.unshift({ at: new Date().toISOString().slice(0, 16).replace('T', ' '), who: me()?.name || '—', what }); if (LIVE) Q.api.log(what); else save(); };
 let liveReady = false;
 const applyVirtues = () => { Object.entries(db.stuVirtue || {}).forEach(([sid, v]) => { const s = db.students.find(x => x.id === sid); if (s && v) s.virtue = v; });
@@ -314,7 +315,7 @@ function account() {
     <p class="tiny muted">${tx('ملاحظة: قائد المشروع يستطيع رؤية كلمة المرور وإعادة ضبطها إن نسيتها.', 'Note: the project leader can see and reset your password if you forget it.')}</p></div>`, s => {
     $('[data-ch]', s).onclick = async () => { const [a, b, c] = ['#p0', '#p1', '#p2'].map(q => $(q, s).value);
       if (LIVE) { if (b.length < 6) return toast(tx('٦ أحرف على الأقل', 'At least 6 characters')); if (b !== c) return toast(tx('كلمتا المرور غير متطابقتين', 'Passwords do not match'));
-        const ok = await Q.api.password(a, b).catch(() => false); if (!ok) return toast(tx('كلمة المرور الحالية غير صحيحة', 'Current password is wrong'));
+        if (inPreview()) return; const ok = await Q.api.password(a, b).catch(() => false); if (!ok) return toast(tx('كلمة المرور الحالية غير صحيحة', 'Current password is wrong'));
         s.remove(); return toast(tx('تم تغيير كلمة المرور ✓', 'Password changed ✓')); }
       if (a !== u.pass) return toast(tx('كلمة المرور الحالية غير صحيحة', 'Current password is wrong'));
       if (b.length < 6) return toast(tx('٦ أحرف على الأقل', 'At least 6 characters')); if (b !== c) return toast(tx('كلمتا المرور غير متطابقتين', 'Passwords do not match'));
@@ -598,8 +599,8 @@ const drivePath = (stu, s) => `Qualities / ${L(team(stu.team))} / ${stu.name}${s
 const dropZone = () => LIVE ? `<a class="drop" href="#" data-up>${I('upload')}<b>${tx('ارفع إلى درايف المدرسة', 'Upload to the school Drive')}</b><span class="tiny">${Q.api.drive ? tx('تُفتح صفحة جوجل — ادخل بحساب المدرسة، ثم ارجع هنا', 'A Google page opens — use your school account, then come back') : tx('الرفع يُفعَّل قريبًا', 'Uploads open soon')}</span></a>` : `<label class="drop">${I('upload')}<b>${t('uploadHint')}</b><span class="tiny">JPG · PNG · MP4 · PDF · DOCX · MP3</span><input type="file" multiple hidden accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.ppt,.pptx"></label>`;
 const fileRow = (f) => `<div><span class="badge">${I(f.type.startsWith('image') ? 'sun' : f.type.startsWith('audio') ? 'mic' : f.type.startsWith('video') ? 'play' : 'file')}</span><span class="grow"><b class="small" style="display:block;overflow-wrap:anywhere">${esc(f.name)}</b><span class="tiny muted">${(f.size / 1024 / 1024).toFixed(1)} MB · ${esc(f.at)}${f.st && station(f.st) ? ' · ' + tx('المحطة ', 'Station ') + N(station(f.st).n) : ''}</span> ${lateChip(f.late)}</span>${f.url?.startsWith('blob:') ? `<audio controls src="${f.url}" style="height:34px;max-width:150px"></audio>` : f.rec ? `<button class="btn ghost sm" data-recplay="${f.rec}">${I('play')}</button>` : f.url ? `<a class="chip" href="${esc(f.url)}" target="_blank" rel="noopener">${I('drive')} ${tx('افتح', 'Open')}</a>` : `<span class="chip">${I('drive')} Drive</span>`}</div>`;
 function bindDrop(box, stu, stId, after) {
-  if (LIVE) { const a = $('[data-up]', box); if (a) a.onclick = (e) => { e.preventDefault(); if (!Q.api.drive) return toast(tx('الرفع يُفعَّل قريبًا', 'Uploads open soon')); open(Q.api.uploadUrl(station(stId())), '_blank', 'noopener'); }; return; }
-  $('input[type=file]', box).onchange = async (e) => { const sid = stId(); for (const f of e.target.files) {
+  if (LIVE) { const a = $('[data-up]', box); if (a) a.onclick = (e) => { e.preventDefault(); if (inPreview()) return; if (!Q.api.drive) return toast(tx('الرفع يُفعَّل قريبًا', 'Uploads open soon')); open(Q.api.uploadUrl(station(stId())), '_blank', 'noopener'); }; return; }
+  $('input[type=file]', box).onchange = async (e) => { if (inPreview()) { e.target.value = ''; return; } const sid = stId(); for (const f of e.target.files) {
     const stn = station(sid), upStep = stn?.steps.find(x => x.t === 'upload' && x.due);
     db.files.push({ id: 'f' + Date.now() + Math.random(), sid: stu.id, st: sid || 'general', name: f.name, type: f.type || 'application/octet-stream', size: f.size, at: iso(new Date()), late: lateBy(upStep?.due || stn?.due) });
     Q.api?.upload?.(f, { student: stu, team: team(stu.team), station: station(sid) }); }
@@ -697,7 +698,7 @@ function viewQuran(pre) {
     $('[data-rec]').onclick = async (e) => { const b = e.currentTarget;
       if (rec) { const blob = await rec.stop(); rec = null; b.innerHTML = I('mic') + ' ' + tx('سجّل', 'Record'); b.classList.remove('red');
         const rf = { id: 'r' + Date.now(), sid: stu.id, st: 'quran', name: `${tx('تسميع', 'Recitation')} ${sname(v)} ${v.n}.webm`, type: 'audio/webm', size: blob.size, at: iso(new Date()), url: URL.createObjectURL(blob) };
-        if (LIVE) { const rid = await Q.api.recAdd(blob, rf.name).catch(() => null); if (!rid) return toast(tx('تعذّر إرسال التسجيل — حاول مرة أخرى', 'Could not send the recording — try again')); rf.rec = rid; }
+        if (inPreview()) return; if (LIVE) { const rid = await Q.api.recAdd(blob, rf.name).catch(() => null); if (!rid) return toast(tx('تعذّر إرسال التسجيل — حاول مرة أخرى', 'Could not send the recording — try again')); rf.rec = rid; }
         db.files.push(rf);
         Q.api?.upload?.(blob, { student: stu, team: team(stu.team), station: null, name: `recite-${v.key}.webm` }); save(); toast(t('q_rec')); return; }
       if (recog) recog.stop();
