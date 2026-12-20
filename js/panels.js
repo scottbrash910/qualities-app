@@ -483,6 +483,53 @@ function adminStations(ap) {
   $$('.sortable', ap).forEach(list => sortable(list, (order) => { const tr = list.dataset.tr, all = ST(), idx = all.map((s, i) => s.track === tr ? i : -1).filter(i => i >= 0), objs = order.map(id => all.find(s => s.id === id));
     idx.forEach((pos, k) => { all[pos] = objs[k]; }); renumber(); save(); log(`Reordered ${tr} stations`); toast(tx('تم حفظ الترتيب ✓', 'Order saved ✓')); adminStations(ap); }));
 }
+/* ---------- announce a new station or task: phone push + email to its students and their supervisors (leader confirms every send) ---------- */
+const mailHtml = (name, head, text, btn, url) => `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;max-width:520px;margin:auto;color:#1D2A22;line-height:1.8">
+  <p style="font-size:16px">أهلًا ${esc(String(name || '').split(' ')[0])} 👋</p><h2 style="color:#17723A;margin:6px 0 10px;font-size:20px">${esc(head)}</h2>
+  <p style="font-size:15px;white-space:pre-line">${esc(text)}</p>
+  <p style="margin:22px 0"><a href="${esc(url)}" style="background:#17723A;color:#fff;text-decoration:none;padding:12px 24px;border-radius:24px;font-weight:bold">${esc(btn)}</a></p>
+  <p style="font-size:12px;color:#7b867f">مشروع الصفات والسعادة · GPIS</p></div>`;
+function notifyStation(id, why = 'new') {
+  const s = station(id); if (!s) return;
+  const tr = s.track, studs = D().students.filter(x => tr === 'shared' || x.team === tr || tr === 'p:' + x.id), sups = D().sups.filter(sp => studs.some(st => supOf(sp, st)));
+  const personal = isPersonal(s), who = personal ? studs[0]?.name : (tr === 'shared' ? 'كل الطلاب' : L(team(tr)) || tr);
+  const when = [s.opens && `تُفتح ${Q.date(s.opens)}`, s.due && `آخر موعد للتسليم ${Q.date(s.due)}`].filter(Boolean).join(' · ');
+  const defT = personal ? `مهمة جديدة خاصة بك: ${s.ar}` : why === 'dates' ? `موعد محدَّث: ${s.ar}` : `محطة جديدة: ${s.ar}`;
+  const defB = `${when || 'متاحة الآن في التطبيق'}.\nافتح «رحلتي» في التطبيق لتبدأ — بالتوفيق 🌟`;
+  const sc = sheet(`<div class="stack nsheet"><h2>${I('bell', 'width=20 style="vertical-align:-3px;color:var(--o)"')} ${why === 'manual' ? tx('إرسال إشعار', 'Send an announcement') : tx('حُفظت ✓ — هل ترسل إشعارًا؟', 'Saved ✓ — send an announcement?')}</h2>
+    <p class="small muted" style="margin:0">${esc(personal ? tx('مهمة خاصة لـ ', 'Task for ') + who : who)} · <b>${esc(s.ar)}</b></p>
+    <label class="small"><b>${tx('العنوان', 'Title')}</b><input class="input" data-nt value="${esc(defT)}"></label>
+    <label class="small"><b>${tx('الرسالة للطلاب', 'Message to students')}</b><textarea class="input" data-nb>${esc(defB)}</textarea></label>
+    <div class="card" style="padding:4px 14px">
+      <label class="nrow"><input type="checkbox" data-np checked> <span class="grow small">${tx('إشعار على الهاتف', 'Phone notification')}</span></label>
+      <label class="nrow"><input type="checkbox" data-ne checked> <span class="grow small">${tx('رسالة بريد إلكتروني', 'Email')}</span></label>
+      <label class="nrow"><input type="checkbox" data-ns ${sups.length ? 'checked' : 'disabled'}> <span class="grow small">${tx('المشرفون أيضًا', 'Supervisors too')} <span class="muted">(${N(sups.length)})</span></span></label>
+    </div>
+    <p class="small" style="margin:0">${tx('يصل إلى', 'Goes to')} <b>${N(studs.length)}</b> ${tx(studs.length === 1 ? 'طالب' : studs.length <= 10 ? 'طلاب' : 'طالبًا', studs.length === 1 ? 'student' : 'students')}${sups.length ? ` + <b data-nsc>${N(sups.length)}</b> ${tx(sups.length === 1 ? 'مشرف' : sups.length <= 10 ? 'مشرفين' : 'مشرفًا', sups.length === 1 ? 'supervisor' : 'supervisors')}` : ''}</p>
+    <div class="row" style="gap:8px"><button class="btn grow" data-nsend>${I('send', 'width=16')} ${tx('أرسل', 'Send')}</button><button class="btn ghost" data-close>${tx('لاحقًا', 'Later')}</button></div>
+    <p class="tiny muted" style="margin:0">${tx('تصل إشعارات الهاتف فورًا لمن فعّلها، ويُرسل البريد من بريدك خلال دقائق.', 'Phone alerts arrive at once for people who turned them on; emails go from your Gmail within minutes.')}</p></div>`);
+  $('[data-nsend]', sc).onclick = async (e) => {
+    const title = $('[data-nt]', sc).value.trim(), body = $('[data-nb]', sc).value.trim(), P = $('[data-np]', sc).checked, E = $('[data-ne]', sc).checked, withSups = $('[data-ns]', sc).checked;
+    if (!title || !body) return toast(tx('اكتب العنوان والرسالة', 'Write a title and a message')); if (!P && !E) return toast(tx('اختر الهاتف أو البريد', 'Choose phone or email'));
+    if (!Q.api?.live || !Q.api.notify) return toast(tx('الإرسال يعمل في النسخة الحقيقية فقط', 'Sending works in the live app only'));
+    const b = e.currentTarget; b.disabled = true; b.innerHTML = tx('جارٍ الإرسال…', 'Sending…');
+    const base = location.origin + location.pathname, oneLine = body.split('\n')[0];
+    const supBody = `${personal ? `لطالبك ${who}` : `لطلابك في ${who}`}: ${s.ar}${when ? ' — ' + when : ''}.`;
+    const sends = [Q.api.notify({ title, body: oneLine, url: base + '#station-' + s.id, tag: 'st-' + s.id, ids: P ? studs.map(x => x.id) : [],
+      emails: E ? studs.filter(x => x.email).map(x => ({ to: x.email, name: x.name, subject: title, html: mailHtml(x.name, title, body, 'افتح المحطة', base + '#station-' + s.id) })) : [] })];
+    if (withSups && sups.length) sends.push(Q.api.notify({ title, body: supBody, url: base + '#review', tag: 'st-' + s.id, ids: P ? sups.map(x => x.id) : [],
+      emails: E ? sups.filter(x => x.email).map(x => ({ to: x.email, name: x.name, subject: title, html: mailHtml(x.name, title, supBody + '\nستصلك أعمالهم للتقييم في التطبيق.', 'افتح التطبيق', base + '#review') })) : [] }));
+    const rs = await Promise.all(sends.map(p => p.catch(() => ({ error: 'network' }))));
+    if (rs.some(r => r.error)) { b.disabled = false; b.innerHTML = I('send', 'width=16') + ' ' + tx('أعد المحاولة', 'Try again'); return toast(tx('تعذّر الإرسال — حاول مرة أخرى', 'Could not send — try again')); }
+    const people = rs.reduce((a, r) => a + (r.people || 0), 0), reached = rs.reduce((a, r) => a + (r.reachedByPush || 0), 0), mails = rs.reduce((a, r) => a + (r.emailsQueued || 0), 0);
+    log(`Announced "${title}" — push ${reached}/${people}, emails ${mails}`);
+    $('.nsheet', sc).innerHTML = `<h2>✓ ${tx('تم الإرسال', 'Sent')}</h2>
+      ${P ? `<div class="ailine"><span class="grow small">${tx('وصل إشعار الهاتف إلى', 'Phone alert reached')}</span><b>${N(reached)}/${N(people)}</b></div>${people - reached > 0 ? `<p class="tiny muted" style="margin:0 0 6px">${tx(`${N(people - reached)} لم يفعّلوا الإشعارات بعد — يصلهم البريد، ويظهر لهم زر «تفعيل» عند فتح التطبيق.`, `${people - reached} haven't turned on notifications yet — they get the email, and see a “Turn on” button in the app.`)}</p>` : ''}` : ''}
+      ${E ? `<div class="ailine"><span class="grow small">${tx('رسائل بريد تُرسل من بريدك خلال دقائق', 'Emails going out from your Gmail within minutes')}</span><b>${N(mails)}</b></div>` : ''}
+      <button class="btn" data-close style="margin-top:12px">${tx('تم', 'Done')}</button>`;
+  };
+}
+Q.notifyStation = notifyStation;
 function editStation(id, track) {
   const isNew = !id, s = isNew ? { id: 'c' + Date.now().toString(36), track, n: trackSt(track).length + 1, ar: '', en: '', icon: 'star', opens: '', due: '', points: 10, forceOpen: false, goalsAr: [], steps: [{ t: 'text', ar: '', minWords: 50 }] } : structuredClone(station(id));
   const used = !isNew && D().subs.some(x => x.st === id);
@@ -514,7 +561,7 @@ function editStation(id, track) {
     <div class="stack" data-steps>${s.steps.map((st, j) => `<div class="card flat stack stepcard" data-id="${j}"><div class="row between wrap"><span class="row"><button class="grip" aria-label="drag">${I('grip')}</button><b>${N(j + 1)}.</b></span>${typeSel(st, j)}<button class="iconbtn sm" data-sdel="${j}" aria-label="delete">${I('x')}</button></div>
       <input class="input" data-sf="ar" data-j="${j}" value="${esc(st.ar || '')}" placeholder="${tx('نص السؤال أو التعليمات', 'Question or instruction')}">${extra(st, j)}<label class="row small"><span class="muted">${I('calendar', 'width=15')} ${tx('موعد خاص لهذه المهمة (اختياري)', 'Own deadline for this task (optional)')}</span><input class="input" type="date" data-sf="due" data-j="${j}" value="${st.due || ''}" style="max-width:180px"></label></div>`).join('')}</div>
     <button class="btn ghost block" data-add>${I('plus')} ${tx('أضف مهمة / سؤالًا', 'Add a task / question')}</button>
-    <div class="row wrap"><button class="btn grow" data-save>${tx('حفظ', 'Save')}</button>${isNew ? '' : `<button class="btn ghost" data-del style="color:var(--red)">${tx('حذف المحطة', 'Delete station')}</button>`}</div>
+    <div class="row wrap"><button class="btn grow" data-save>${tx('حفظ', 'Save')}</button>${isNew ? '' : `<button class="btn ghost" data-ntf>${I('bell', 'width=16')} ${tx('إشعار', 'Announce')}</button><button class="btn ghost" data-del style="color:var(--red)">${tx('حذف المحطة', 'Delete station')}</button>`}</div>
     ${used ? `<p class="tiny muted">${tx('تنبيه: بعض الطلاب سلّموا هذه المحطة. تعديل الأسئلة لا يمسح إجاباتهم.', 'Note: some students already submitted this station. Editing questions keeps their answers.')}</p>` : ''}`;
     $$('[data-s]', box).forEach(el => el.oninput = el.onchange = () => { const k = el.dataset.s; if (k === 'goals') s.goalsAr = el.value.split('\n').map(x => x.trim()).filter(Boolean); else if (k === 'points') s.points = Math.max(1, +el.value || 10); else s[k] = el.value; });
     $$('[data-sf]', box).forEach(el => el.oninput = el.onchange = () => { const st = s.steps[+el.dataset.j], k = el.dataset.sf;
@@ -532,13 +579,17 @@ function editStation(id, track) {
     sortable($('[data-steps]', box), (order) => { s.steps = order.map(j => s.steps[+j]); draw(); });
     $$('[data-sdel]', box).forEach(b => b.onclick = () => { s.steps.splice(+b.dataset.sdel, 1); draw(); });
     $('[data-add]', box).onclick = () => { s.steps.push({ t: 'text', ar: '', minWords: 50 }); draw(); box.parentElement.scrollTo({ top: 1e5, behavior: 'smooth' }); };
+    const nb = $('[data-ntf]', box); if (nb) nb.onclick = () => { sc.remove(); notifyStation(s.id, 'manual'); };
     $('[data-save]', box).onclick = () => { if (!s.ar.trim()) return toast(tx('اكتب عنوان المحطة', 'Add a title'));
       s.steps = s.steps.map(st => { if (st.t !== 'quiz') return st.t === 'recite' && !st.ayah ? { ...st, ayah: 'virtue' } : st;
         const keep = st.opts.map((o, q) => [o, q]).filter(([o]) => o[0].trim()); if (keep.length < 2) return null;
         return { ...st, opts: keep.map(([o]) => o), ok: Math.max(0, keep.findIndex(([, q]) => q === st.ok)) }; }).filter(Boolean);
       if (!s.steps.length) return toast(tx('أضف مهمة واحدة على الأقل (سؤال الاختيار يحتاج اختيارين على الأقل)', 'Add at least one task (multiple choice needs 2+ options)'));
+      const was = isNew ? null : station(s.id), redated = !!was && ((s.opens || '') !== (was.opens || '') || (s.due || '') !== (was.due || '') || (!!s.forceOpen && !was.forceOpen));
       if (isNew) ST().push(s); else ST()[ST().findIndex(x => x.id === s.id)] = s;
-      renumber(); log(`${isNew ? 'Created' : 'Edited'} station ${s.id} (${s.ar})`); save(); sc.remove(); toast('✓'); Q.V.viewAdmin(); };
+      const ask = (isNew || redated) && (s.due || s.opens || s.forceOpen || isPersonal(s));
+      renumber(); log(`${isNew ? 'Created' : 'Edited'} station ${s.id} (${s.ar})`); save(); sc.remove(); if (!ask) toast('✓'); Q.V.viewAdmin();
+      if (ask) setTimeout(() => notifyStation(s.id, isNew ? 'new' : 'dates'), 250); }; // saved — now ask before announcing
     $('[data-del]', box) && ($('[data-del]', box).onclick = (e) => { const b = e.currentTarget;
       if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = tx('اضغط مرة أخرى لتأكيد الحذف', 'Tap again to confirm'); b.classList.add('red'); b.style.color = '#fff'; return; }
       C.db.content = ST().filter(x => x.id !== s.id); renumber(); log(`Deleted station ${s.id} (${s.ar})`); save(); sc.remove(); toast('✓'); Q.V.viewAdmin(); });
@@ -854,6 +905,7 @@ function adminAudit(ap) {
       const steps = mkSteps(tasks); if (!steps.length) steps.push({ t: 'text', ar: tx('اكتب ما تعلّمته في هذه المحطة', 'Write what you learned in this station'), minWords: 50 });
       const s = { id: 'c' + Date.now().toString(36), track: g.id, n: trackSt(g.id).length + 1, ar: String(title).trim(), en: title_en || '', icon: ICONS.includes(icon) ? icon : 'star', opens: opens || '', due: due || '', points: Math.max(1, +points || 10), forceOpen: !!force_open, goalsAr: (goals || []).map(String).filter(Boolean), steps };
       return { confirm: { title: tx('محطة جديدة', 'New station'), lines: [[tx('المسار', 'Track'), trackName(g.id)], [tx('العنوان', 'Title'), s.ar], ...(opens ? [[tx('تفتح', 'Opens'), Q.date(opens)]] : []), ...(due ? [[tx('التسليم', 'Due'), Q.date(due)]] : []), [tx('الدرجة', 'Points'), N(s.points)], ...stepLines(steps)],
+        after: () => `<button class="btn sm" data-ainotify="${s.id}" style="margin-top:8px">${I('bell', 'width=14')} ${tx('أرسل إشعارًا للطلاب والمشرفين', 'Announce to students & supervisors')}</button>`,
         apply() { ST().push(s); if (position) { const all = ST(), list = trackSt(g.id).filter(x => x !== s), at = Math.max(0, Math.min(list.length, +position - 1)); all.splice(all.indexOf(s), 1); const ref = list[at]; ref ? all.splice(all.indexOf(ref), 0, s) : all.push(s); } renumber(); return commit(`created station ${s.ar}`); } } }; },
     update_station({ station: q, group, student, title, title_en, opens, due, points, goals, force_open, icon, add_tasks, remove_tasks, replace_tasks, edit_task }) {
       const f = stationFind(q, group, student); if (!f.one) return { data: f.err }; if (!okDate(opens) || !okDate(due)) return dateErr; const x = f.one, s = structuredClone(x), ch = [];
@@ -879,9 +931,10 @@ function adminAudit(ap) {
       return { confirm: { title: tx('حذف محطة', 'Delete a station'), lines: [[tx('المحطة', 'Station'), `${N(x.n)}. ${x.ar}`], [tx('المسار', 'Track'), trackName(x.track)], ...(used ? [[tx('تنبيه', 'Warning'), tx(`سلّمها ${N(used)} طالب — ستختفي من رحلاتهم`, `${used} students submitted it — it disappears from their journeys`)]] : [])],
         apply() { C.db.content = ST().filter(y => y.id !== x.id); renumber(); return commit(`deleted station ${x.ar}`); } } }; },
     add_personal_task({ student, title, instructions, due, points, upload, tasks }) { const r = stuQ(student); if (!r.one) return { data: need('student', r) }; const s = r.one; if (!okDate(due)) return dateErr;
-      const steps = mkSteps(tasks); if (!steps.length) steps.push({ t: 'text', ar: String(instructions || title || ''), minWords: 30 }); if (upload && !steps.some(x => x.t === 'upload')) steps.push({ t: 'upload', ar: tx('ارفع عملك هنا (صورة أو ملف)', 'Upload your work here') });
+      const pid = 'c' + Date.now().toString(36), steps = mkSteps(tasks); if (!steps.length) steps.push({ t: 'text', ar: String(instructions || title || ''), minWords: 30 }); if (upload && !steps.some(x => x.t === 'upload')) steps.push({ t: 'upload', ar: tx('ارفع عملك هنا (صورة أو ملف)', 'Upload your work here') });
       return { confirm: { title: tx('مهمة خاصة جديدة', 'New personal task'), lines: [[tx('الطالب', 'Student'), s.name], [tx('العنوان', 'Title'), title], ...(due ? [[tx('الموعد', 'Due'), Q.date(due)]] : []), [tx('الدرجة', 'Points'), N(points || 10)], ...stepLines(steps)],
-        apply() { const tr = 'p:' + s.id; ST().push({ id: 'c' + Date.now().toString(36), track: tr, n: trackSt(tr).length + 1, ar: title, en: '', icon: 'star', opens: '', due: due || '', points: +points || 10, forceOpen: false, goalsAr: [], steps }); commit(`personal task "${title}" for ${s.name}`); return { ok: true, student: s.name, task: title }; } } }; },
+        after: () => `<button class="btn sm" data-ainotify="${pid}" style="margin-top:8px">${I('bell', 'width=14')} ${tx('أرسل إشعارًا للطالب ومشرفيه', 'Announce to the student & supervisors')}</button>`,
+        apply() { const tr = 'p:' + s.id; ST().push({ id: pid, track: tr, n: trackSt(tr).length + 1, ar: title, en: '', icon: 'star', opens: '', due: due || '', points: +points || 10, forceOpen: false, goalsAr: [], steps }); commit(`personal task "${title}" for ${s.name}`); return { ok: true, student: s.name, task: title }; } } }; },
     /* ---------- grading ---------- */
     grade_submission({ student, station: q, decision, grade, comment, scores }) { const r = stuQ(student); if (!r.one) return { data: need('student', r) }; const s = r.one, pool = myStations(s), n = stnNum(q);
       const hits = /^\d+$/.test(n) ? pool.filter(y => y.n === +n) : pool.filter(y => norm(y.ar).includes(norm(n))); const subs = hits.map(y => subOf(s.id, y.id)).filter(Boolean);

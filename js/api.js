@@ -49,6 +49,14 @@ Q.api = (() => {
         headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ tok: tok(), mode: 'search', query }) });
       return r.ok ? r.json() : { error: 'search_failed' };
     },
+    edge: async (body) => { // the server function (also used for notifications)
+      const r = await fetch(`${C.SUPABASE_URL.replace(/\/$/, '')}/functions/v1/ai`, { method: 'POST',
+        headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ tok: tok(), ...body }) });
+      return r.ok ? r.json() : { error: 'failed', status: r.status };
+    },
+    pushKey: () => Q.api.edge({ mode: 'pushkey' }).then(r => r.key || null).catch(() => null),
+    pushSub: (sub) => rpc('q_push_sub', { tok: tok(), sub, ua: navigator.userAgent.slice(0, 200) }),
+    notify: (payload) => Q.api.edge({ mode: 'notify', ...payload }),
     aiIndex: async () => { // rebuild the assistant's meaning-based search index from the project documents
       const r = await fetch(`${C.SUPABASE_URL.replace(/\/$/, '')}/functions/v1/ai`, { method: 'POST',
         headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ tok: tok(), mode: 'index' }) });

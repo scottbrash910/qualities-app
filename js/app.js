@@ -152,6 +152,7 @@ function aiBox() {
     $$('[data-aicopy]', sc).forEach(b => b.onclick = () => navigator.clipboard?.writeText(textOf(hist[+b.dataset.aicopy])).then(() => toast(t('copied'))));
     $$('[data-aiok],[data-aino]', sc).forEach(b => b.onclick = () => { const id = b.dataset.aiok || b.dataset.aino; waits[id]?.(!!b.dataset.aiok); });
     $$('[data-aiopen]', sc).forEach(b => b.onclick = () => { sc.remove(); Q.openAdminTab?.(b.dataset.aiopen); });
+    $$('[data-ainotify]', sc).forEach(b => b.onclick = () => Q.notifyStation?.(b.dataset.ainotify, 'manual'));
     $$('[data-aiall],[data-ainone]', sc).forEach(b => b.onclick = () => { const yes = 'aiall' in b.dataset; Object.values(waits).forEach(w => w(yes)); });
     $$('[data-aiview]', sc).forEach(b => b.onclick = () => { const [role, id] = b.dataset.aiview.split('|'); sc.remove(); startViewAs(role, id); });
     $$('[data-aicopytxt]', sc).forEach(b => b.onclick = () => navigator.clipboard?.writeText(b.dataset.aicopytxt).then(() => toast(t('copied')))); };
@@ -246,8 +247,27 @@ async function exitViewAs() {
   if (LIVE) await liveLoad().catch(() => {}); else { try { db = JSON.parse(localStorage.getItem(KEY)) || db; } catch {} }
   location.hash = 'admin'; render(); scrollTo(0, 0);
 }
+/* phone push: every role can turn it on; the subscription is saved so the leader's announcements reach this device even when the app is closed */
+const b64u8 = (k) => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((k.length + 3) % 4)), c => c.charCodeAt(0));
+const pushOk = () => LIVE && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+async function ensurePush() { if (!pushOk() || session?.viewAs || Notification.permission !== 'granted') return false;
+  try { const reg = await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(() => r(null), 8000))]); if (!reg) return false; let sub = await reg.pushManager.getSubscription();
+    if (!sub) { const key = await Q.api.pushKey(); if (!key) return false; sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u8(key) }); }
+    const mark = (session.id || session.role) + '|' + sub.endpoint; let done = ''; try { done = localStorage.getItem('q_push') || ''; } catch {}
+    if (done !== mark && await Q.api.pushSub(sub.toJSON())) try { localStorage.setItem('q_push', mark); } catch {}
+    return true; } catch { return false; } }
+async function turnOnPush() { const r = await Notification.requestPermission(); log(`Notifications ${r} for ${me()?.name || session.role}`);
+  if (r !== 'granted') { toast(tx('لم تُفعَّل الإشعارات — يمكنك تفعيلها من إعدادات المتصفح', 'Notifications not allowed — you can turn them on in browser settings')); return false; }
+  const ok = await ensurePush(); toast(ok ? tx('تم ✓ ستصلك إشعارات المحطات والمهام الجديدة', 'Done ✓ You’ll get new stations and tasks') : tx('تم السماح، لكن تعذّر ربط هذا الجهاز — حاول لاحقًا', 'Allowed, but this device could not be linked — try later')); render(); return ok; }
+const pushBanner = () => { if (!pushOk() || session?.viewAs) return ''; let off = ''; try { off = localStorage.getItem('q_pushoff') || ''; } catch {}
+  if (off && Date.now() - +off < 7 * 864e5) return '';
+  const ios = /iPhone|iPad/.test(navigator.userAgent);
+  if (ios && !standalone()) return `<div class="pushbar">${I('bell', 'width=18')}<span class="grow small">${tx('لتصلك إشعارات المحطات الجديدة على الآيفون: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية»، وافتح التطبيق من هناك.', 'To get new-station alerts on iPhone: tap Share → “Add to Home Screen”, then open the app from there.')}</span><button class="iconbtn sm" data-pushoff aria-label="${tx('إغلاق', 'Close')}">${I('x', 'width=14')}</button></div>`;
+  if (Notification.permission !== 'default') return '';
+  return `<div class="pushbar">${I('bell', 'width=18')}<span class="grow small">${tx('فعّل الإشعارات لتصلك المحطات والمهام الجديدة ومواعيد التسليم.', 'Turn on notifications to hear about new stations, tasks and deadlines.')}</span><button class="btn sm" data-pushon>${tx('تفعيل', 'Turn on')}</button><button class="iconbtn sm" data-pushoff aria-label="${tx('لاحقًا', 'Later')}">${I('x', 'width=14')}</button></div>`; };
 const topbar = (extra = '') => `${session?.viewAs ? `<div class="viewbar">${I('eye', 'width=16')} <span class="grow">${tx('معاينة كـ', 'Viewing as')} <b>${esc(me()?.name || '')}</b> · ${esc(roleName(session.role))} · ${tx('للعرض فقط', 'read-only')}</span><button data-exitview>${tx('إنهاء المعاينة', 'Exit preview')}</button></div>` : ''}<header class="top"><img class="seal" src="icons/gpis-logo.png" alt="GPIS"><div class="grow"><div class="t1">${t('appName')}</div><div class="t2">${t('appSub')}</div></div>
-  ${extra}${session?.role === 'owner' && !session.viewAs ? `<button class="iconbtn aibtn" data-ai aria-label="${tx('المساعد الذكي', 'AI assistant')}" title="${tx('المساعد الذكي', 'AI assistant')}">${I('sparkle')}</button>` : ''}${session ? `<button class="iconbtn" data-howto aria-label="${t('howTo')}">${I('help')}</button>` : ''}${session && ['student', 'sup'].includes(session.role) ? `<button class="iconbtn" data-account aria-label="${t('account')}">${I('lock')}</button>` : ''}<button class="langbtn" data-lang><span class="lgl">${t('lang')}</span><span class="lgs" aria-hidden="true">${AR() ? 'EN' : 'ع'}</span></button><button class="iconbtn" data-logout aria-label="${t('logout')}">${I('logout')}</button></header>`;
+  ${extra}${session?.role === 'owner' && !session.viewAs ? `<button class="iconbtn aibtn" data-ai aria-label="${tx('المساعد الذكي', 'AI assistant')}" title="${tx('المساعد الذكي', 'AI assistant')}">${I('sparkle')}</button>` : ''}${session ? `<button class="iconbtn" data-howto aria-label="${t('howTo')}">${I('help')}</button>` : ''}${session && ['student', 'sup'].includes(session.role) ? `<button class="iconbtn" data-account aria-label="${t('account')}">${I('lock')}</button>` : ''}<button class="langbtn" data-lang><span class="lgl">${t('lang')}</span><span class="lgs" aria-hidden="true">${AR() ? 'EN' : 'ع'}</span></button><button class="iconbtn" data-logout aria-label="${t('logout')}">${I('logout')}</button></header>${pushBanner()}`;
 const tabsBar = (list, on, attr) => `<div class="tabs">${list.map(([k, label, ic]) => `<button data-${attr}="${k}" class="${k === on ? 'on' : ''}">${ic ? I(ic) + ' ' : ''}${label}</button>`).join('')}</div>`;
 /* tiny IndexedDB store for videos uploaded in demo mode */
 Q.idb = { db: null, open() { return this.db ||= new Promise((res, rej) => { const r = indexedDB.open('qualities', 1); r.onupgradeneeded = () => r.result.createObjectStore('blobs'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
@@ -443,7 +463,7 @@ function tour(stu, replay) {
         : perm === 'denied' ? `<p class="small muted">${tx('الإشعارات مرفوضة — يمكنك تفعيلها من إعدادات المتصفح.', 'Notifications are blocked — enable them in browser settings.')}</p>` : perm === 'none' ? '' : `<button class="btn o block" data-np>${I('sparkle')} ${tx('اسمح بالإشعارات', 'Allow notifications')}</button>`}
       <button class="btn block" data-sk>${tx('ابدأ رحلتي', 'Start my journey')}</button>`);
     $('[data-np]', ov) && ($('[data-np]', ov).onclick = async () => { const r = await Notification.requestPermission(); log(`Notifications ${r} for ${stu.name}`);
-      if (r === 'granted') notify(t('appName'), tx('تم! سنذكّرك بمواعيد التسليم والتحديات 🌟', "Done! We'll remind you about deadlines and challenges 🌟"), location.pathname + '#home'); finale(); }); };
+      if (r === 'granted') { ensurePush(); notify(t('appName'), tx('تم! سنذكّرك بمواعيد التسليم والتحديات 🌟', "Done! We'll remind you about deadlines and challenges 🌟"), location.pathname + '#home'); } finale(); }); };
   const spot = () => { const [sel, ar, en, dAr, dEn] = steps[k], el = tourTarget(sel); if (!el) { k++; return draw(); }
     if (!el.closest('.tabbar')) { const r0 = el.getBoundingClientRect(); if (r0.top < 70 || r0.bottom > innerHeight - 200) window.scrollTo({ top: Math.max(0, scrollY + r0.top + r0.height / 2 - innerHeight * .4), behavior: 'instant' }); }
     const r = el.getBoundingClientRect(), pad = 6, h = { top: r.top - pad, left: r.left - pad, width: r.width + pad * 2, height: r.height + pad * 2 };
@@ -783,6 +803,7 @@ const HELP = {
     ['هل أحتاج لفعل شيء؟', 'لا — اللوحة للمتابعة فقط، وتتحدّث تلقائيًا كلما عمل الطلاب والمشرفون.']],
   owner: [['مهمة خاصة لطالب', 'من «المحطات» ← «مهمة لطالب»، أو من بطاقة الطالب ← «أضف مهمة خاصة بهذا الطالب». يراها هذا الطالب وحده في «رحلتي» تحت «مهام خاصة بك»، وتُسلَّم وتُقيَّم كأي محطة.'],
     ['المجموعات والمشرفون', 'من «المجموعات»: غيّر اسم المجموعة ولونها، أضف مجموعة، وانقل الطلاب والمشرفين بينها. كل مشرف يتابع كل طلاب مجموعته، فمشرفان في مجموعة واحدة يتشاركان طلابها.'],
+    ['إشعار الطلاب والمشرفين 🔔', 'عند حفظ محطة جديدة أو مهمة خاصة أو تغيير موعدها، تظهر لك نافذة «إرسال إشعار»: راجع العنوان والرسالة، واختر الهاتف و/أو البريد، ثم اضغط «أرسل». يصل إشعار الهاتف فورًا لمن فعّل الإشعارات، ويُرسل البريد من بريدك خلال دقائق. يمكنك أيضًا الإعلان عن أي محطة لاحقًا من زر «إشعار» داخل المحطة.'],
     ['المساعد الذكي ✨', 'اضغط ✨ أعلى الصفحة واكتب ما تريد بكلامك. يستطيع فعل كل ما تفعله في التطبيق: إضافة طلاب ومشرفين وتعديلهم ونقلهم، عرض كلمات المرور أو تغييرها، إنشاء المحطات وأسئلتها وتعديلها ومواعيدها وترتيبها، المهام الخاصة بطالب، تقييم الأعمال واعتمادها أو إعادتها، الآيات والصفات، معايير التقييم، التحديات الشهرية، مواعيد التقييم الذاتي، المصادر، فيديو الجولة، وصلاحيات درايف. يعرض بطاقات من بيانات المنصة، ولا يغيّر شيئًا قبل أن تضغط «نفّذ» (أو «نفّذ الكل» لعدة تغييرات)، ويجيب من مصادر المشروع بالمعنى مع ذكر المصدر. زر الكتاب داخله يحدّث مصادره من درايف.'],
     ['المحطات والمواعيد', 'من «المحطات»: حدّد موعد فتح وتسليم كل محطة، اسحب ⠿ للترتيب، وعدّل المهام. لكل مهمة يمكن وضع موعد خاص.'],
     ['فيديو وأسئلة في محطة', 'في تعديل المحطة أضف مهمة «فيديو» والصق رابط يوتيوب أو رابط ملف من درايف (مجلد ٠٢)، ثم أضف بعدها مهام «اختيار من متعدد» أو «سؤال مفتوح» — تظهر للطالب بعد الفيديو مباشرة.'],
@@ -815,7 +836,9 @@ function install() {
 
 /* ---------------- router ---------------- */
 function go(h) { location.hash = h; }
+let pushChecked = false;
 function render() {
+  if (!pushChecked && session && !session.viewAs && (!LIVE || liveReady)) { pushChecked = true; setTimeout(ensurePush, 1500); }
   document.documentElement.style.setProperty('--flip', AR() ? -1 : 1);
   const h = location.hash.slice(1) || '';
   if (!session || (LIVE && !liveReady) || !me()) return viewLogin();
@@ -833,6 +856,8 @@ function render() {
   else Q.V.viewAdmin();
 }
 document.addEventListener('click', e => {
+  if (e.target.closest('[data-pushon]')) { turnOnPush(); return; }
+  if (e.target.closest('[data-pushoff]')) { try { localStorage.setItem('q_pushoff', String(Date.now())); } catch {} e.target.closest('.pushbar')?.remove(); return; }
   if (e.target.closest('[data-lang]')) setLang(AR() ? 'en' : 'ar');
   const rp = e.target.closest('[data-recplay]'); if (rp) { rp.disabled = true; Q.api.recGet(rp.dataset.recplay).then(r => { if (!r) return toast('—'); const a = new Audio(`data:${r.mime};base64,${r.data}`); a.play(); }).finally(() => { rp.disabled = false; }); }
   if (e.target.closest('[data-exitview]') || (session?.viewAs && e.target.closest('[data-logout]'))) { exitViewAs(); return; }
@@ -861,7 +886,7 @@ Q.boot = async () => {
   if (LIVE && session?.token) { root.innerHTML = `<div class="login"><div class="cover"><div class="seal" style="margin:auto"><img src="icons/gpis-logo.png" alt=""></div><h1>${t('appName')}</h1><p>…</p></div></div>`;
     try { if (!await liveLoad()) { session = null; try { localStorage.removeItem('q_session'); sessionStorage.removeItem('q_session'); } catch {} } }
     catch { root.innerHTML = `<div class="login"><div class="cover"><h1>${t('appName')}</h1><p>${tx('لا يوجد اتصال بالإنترنت', 'No internet connection')}</p><button class="btn o" onclick="location.reload()">${tx('أعد المحاولة', 'Retry')}</button></div></div>`; return; } }
-  render(); if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+  render(); if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
     /* always run the newest version: check for an update whenever the app comes back to the screen, and reload once when a new one takes over */
     const had = !!navigator.serviceWorker.controller; let done = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !done) { done = true; location.reload(); } });
