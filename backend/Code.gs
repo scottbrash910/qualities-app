@@ -192,3 +192,17 @@ function extract_(f) { // plain text of a Drive file, converting PDFs / Word / P
   if (c.getResponseCode() >= 300) return '';
   const tmp = JSON.parse(c.getContentText()).id; try { return exp(tmp, 'text/plain'); } finally { UrlFetchApp.fetch(api + tmp, { method: 'delete', headers: H, muteHttpExceptions: true }); }
 }
+
+/* ---------- announcements: emails the leader sends from the app wait in an outbox; this sends them from YOUR Gmail ---------- */
+function sendOutbox() {
+  const items = rpc_('q_outbox_take', { secret: SUPABASE_SECRET }) || [];
+  items.forEach(m => { try {
+      MailApp.sendEmail({ to: m.to_email, subject: m.subject, htmlBody: m.html, body: String(m.html).replace(/<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"), name: 'Qualities · GPIS', replyTo: me_() });
+    } catch (e) { rpc_('q_outbox_fail', { secret: SUPABASE_SECRET, fid: m.id, err: String(e) }); } });
+  if (items.length) Logger.log('Sent ' + items.length + ' email(s). Left today: ' + MailApp.getRemainingDailyQuota());
+}
+function setupNotifyTrigger() { // run ONCE from the editor: checks the outbox every 5 minutes
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'sendOutbox').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('sendOutbox').timeBased().everyMinutes(5).create();
+  Logger.log('Outbox trigger is on (every 5 minutes). Emails remaining today: ' + MailApp.getRemainingDailyQuota());
+}

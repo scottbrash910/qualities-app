@@ -151,13 +151,72 @@ async function knowledge(kb: { content?: Record<string, unknown>; docs?: Doc[] }
   return { how, text: `PROJECT KNOWLEDGE\n\n[P] PROJECT APP CONTENT (JSON):\n${JSON.stringify(app).slice(0, 60000)}\n\n---\n\nPROJECT DOCUMENTS (the passages closest to the conversation):\n\n${byDoc.join('\n\n---\n\n')}`, list: docs.map((d, i) => ({ id: 'D' + (i + 1), title: d.title, url: d.url || '' })) };
 }
 
+/* ---------- web push (RFC 8291 aes128gcm + RFC 8292 VAPID), WebCrypto only ---------- */
+const b64u = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b as ArrayBuffer))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+const cat = (...a: Uint8Array[]) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+const te = enc;
+async function hkdf(salt: Uint8Array, ikm: Uint8Array, info: Uint8Array, len: number) {
+  const k = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, k, len * 8));
+}
+async function vapidNew() { // a fresh key pair: public goes to browsers, private stays in the database
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  return { pub: b64u(await crypto.subtle.exportKey('raw', kp.publicKey)), priv: JSON.stringify(await crypto.subtle.exportKey('jwk', kp.privateKey)) };
+}
+async function vapidAuth(endpoint: string, pub: string, priv: string, subject: string) {
+  const key = await crypto.subtle.importKey('jwk', JSON.parse(priv), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const head = b64u(te.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' }))), body = b64u(te.encode(JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: subject })));
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, te.encode(head + '.' + body));
+  return `vapid t=${head}.${body}.${b64u(sig)}, k=${pub}`;
+}
+async function encrypt(payload: Uint8Array, p256dh: string, auth: string) {
+  const ua = unb64u(p256dh), secret = unb64u(auth);
+  const eph = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const asPub = new Uint8Array(await crypto.subtle.exportKey('raw', eph.publicKey));
+  const uaKey = await crypto.subtle.importKey('raw', ua, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: uaKey }, eph.privateKey, 256));
+  const ikm = await hkdf(secret, shared, cat(te.encode('WebPush: info\0'), ua, asPub), 32);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(salt, ikm, te.encode('Content-Encoding: aes128gcm\0'), 16), nonce = await hkdf(salt, ikm, te.encode('Content-Encoding: nonce\0'), 12);
+  const k = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt']);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, k, cat(payload, new Uint8Array([2]))));
+  const rs = new Uint8Array(4); new DataView(rs.buffer).setUint32(0, 4096);
+  return cat(salt, rs, new Uint8Array([asPub.length]), asPub, ct);
+}
+async function sendPush(sub: { endpoint: string; p256dh: string; auth: string }, data: unknown, v: { pub: string; priv: string }, subject: string) {
+  const body = await encrypt(te.encode(JSON.stringify(data)), sub.p256dh, sub.auth);
+  const r = await fetch(sub.endpoint, { method: 'POST', signal: AbortSignal.timeout(15000), headers: { Authorization: await vapidAuth(sub.endpoint, v.pub, v.priv, subject), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '172800', Urgency: 'high' }, body });
+  return r.status;
+}
+
+let vapidCache: { pub: string; priv: string } | null = null;
+async function vapid() { // created once on the server and kept in the database — nobody has to copy keys around
+  if (vapidCache?.pub) return vapidCache;
+  let v = await sr('q_vapid', {}).then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!v?.pub || !v?.priv) { const n = await vapidNew(); await sr('q_vapid_set', { pub: n.pub, priv: n.priv }); v = await sr('q_vapid', {}).then(r => r.json()); }
+  return (vapidCache = v);
+}
+async function notifyAll(b: any) { // phone push to every device of the chosen people, and their emails into the outbox the Drive script sends
+  const ids = [...new Set((b.ids || []).map(String))].slice(0, 500) as string[], v = await vapid();
+  const subs = ids.length ? await sr('q_push_targets', { ids }).then(r => r.ok ? r.json() : []) : [];
+  const data = { title: String(b.title || 'Qualities').slice(0, 120), body: String(b.body || '').slice(0, 300), url: String(b.url || '/').slice(0, 300), tag: String(b.tag || '').slice(0, 60) || undefined };
+  const res = await Promise.all(subs.map((s: any) => sendPush(s, data, v, 'https://qualities-gpis.vercel.app').catch(() => 0)));
+  const gone = subs.filter((_: any, i: number) => res[i] === 404 || res[i] === 410).map((s: any) => s.endpoint); if (gone.length) await sr('q_push_drop', { eps: gone });
+  const ok = new Set(subs.filter((_: any, i: number) => res[i] >= 200 && res[i] < 300).map((s: any) => s.uid));
+  const emails = Array.isArray(b.emails) ? b.emails.slice(0, 500) : []; const queued = emails.length ? await sr('q_outbox_add', { rows: emails }).then(r => r.ok ? r.json() : 0) : 0;
+  return { ok: true, people: ids.length, reachedByPush: ok.size, devices: subs.length, delivered: res.filter(x => x >= 200 && x < 300).length, expired: gone.length, emailsQueued: queued };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
-    const { tok, messages, contents: raw, search, guide, mode, query, lite, tools: appTools, today } = await req.json(), anon = req.headers.get('apikey') || SB_ANON;
+    const B = await req.json(), { tok, messages, contents: raw, search, guide, mode, query, lite, tools: appTools, today } = B, anon = req.headers.get('apikey') || SB_ANON;
+    if (mode === 'pushkey') return json({ key: SB_SR ? (await vapid()).pub : null }); // public key browsers need to subscribe
     const kb = await fetch(`${SB_URL}/rest/v1/rpc/q_ai_kb`, { method: 'POST', signal: AbortSignal.timeout(10000), headers: { apikey: anon, Authorization: `Bearer ${anon}`, 'content-type': 'application/json' }, body: JSON.stringify({ tok }) }).then(r => r.ok ? r.json() : null).catch(() => null);
     if (!kb) return json({ error: 'not_allowed' }, 403);
     if (!KEY) return json({ error: 'no_key' }, 500);
+    if (mode === 'notify') { if (!SB_SR) return json({ error: 'no_service_role' }, 500); try { return json(await notifyAll(B)); } catch (e) { return json({ error: String((e as Error).message || e) }, 502); } }
     if (mode === 'index') { // rebuild now and report (the leader's "refresh sources" action)
       if (!SB_SR) return json({ error: 'no_service_role' }, 500);
       if (indexing) await indexing.catch(() => {});
