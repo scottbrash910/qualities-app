@@ -389,3 +389,7 @@ main{overflow-wrap:break-word}.flip .f b{white-space:nowrap}
 }
 @media(max-width:420px){.lgl{display:none}.lgs{display:inline}}
 @media(max-width:600px){.top:has(a.langbtn) .t1{display:none}}
+/* turn-on-notifications banner (all roles) */
+.pushbar{display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:10px 12px;border-radius:16px;background:#FFF6E6;border:1px solid #F5D9A8;color:var(--ink)}
+.pushbar>svg{color:var(--o);flex:none}.pushbar .btn.sm{flex:none}.pushbar .iconbtn.sm{width:30px;height:30px;flex:none}
+.nsheet textarea{min-height:84px}.nsheet .nrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.nsheet .nrow:last-child{border:0}
